@@ -1,0 +1,53 @@
+// Cloudflare Pages Function: krypteret backup til "Mit budget".
+// Serveren ser kun krypterede data. Nøglen findes kun på brugerens telefon.
+// Kræver en KV-binding med navnet BUDGET_KV (se VEJLEDNING.md).
+
+const MAX_BYTES = 512 * 1024;
+const HEX64 = /^[0-9a-f]{64}$/;
+
+const json = (obj, status = 200) =>
+  new Response(JSON.stringify(obj), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  });
+
+async function sha256(text) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function onRequestGet({ params, env }) {
+  if (!env.BUDGET_KV) return json({ error: 'KV-binding BUDGET_KV mangler' }, 500);
+  const id = String(params.id || '');
+  if (!HEX64.test(id)) return json({ error: 'ugyldigt id' }, 400);
+  const blob = await env.BUDGET_KV.get('b:' + id);
+  if (!blob) return json({ error: 'ikke fundet' }, 404);
+  return new Response(blob, {
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  });
+}
+
+export async function onRequestPut({ params, env, request }) {
+  if (!env.BUDGET_KV) return json({ error: 'KV-binding BUDGET_KV mangler' }, 500);
+  const id = String(params.id || '');
+  if (!HEX64.test(id)) return json({ error: 'ugyldigt id' }, 400);
+
+  const token = request.headers.get('x-write-token') || '';
+  if (!HEX64.test(token)) return json({ error: 'mangler nøgle' }, 401);
+  const tokenHash = await sha256(token);
+  const existing = await env.BUDGET_KV.get('t:' + id);
+  if (existing && existing !== tokenHash) return json({ error: 'forkert nøgle' }, 403);
+
+  const body = await request.text();
+  if (body.length > MAX_BYTES) return json({ error: 'for stor' }, 413);
+  try {
+    const o = JSON.parse(body);
+    if (!o.iv || !o.ct) throw new Error();
+  } catch {
+    return json({ error: 'ugyldige data' }, 400);
+  }
+
+  await env.BUDGET_KV.put('b:' + id, body);
+  if (!existing) await env.BUDGET_KV.put('t:' + id, tokenHash);
+  return json({ ok: true, t: Date.now() });
+}
