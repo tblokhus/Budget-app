@@ -51,3 +51,17 @@ export async function onRequestPut({ params, env, request }) {
   if (!existing) await env.BUDGET_KV.put('t:' + id, tokenHash);
   return json({ ok: true, t: Date.now() });
 }
+
+export async function onRequestDelete({ params, env, request }) {
+  if (!env.BUDGET_KV) return json({ error: 'KV-binding BUDGET_KV mangler' }, 500);
+  const id = String(params.id || '');
+  if (!HEX64.test(id)) return json({ error: 'ugyldigt id' }, 400);
+  const token = request.headers.get('x-write-token') || '';
+  if (!HEX64.test(token)) return json({ error: 'mangler nøgle' }, 401);
+  const existing = await env.BUDGET_KV.get('t:' + id);
+  if (!existing) return json({ ok: true });
+  if (existing !== (await sha256(token))) return json({ error: 'forkert nøgle' }, 403);
+  await env.BUDGET_KV.delete('b:' + id);
+  await env.BUDGET_KV.delete('t:' + id);
+  return json({ ok: true });
+}
