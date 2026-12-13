@@ -978,6 +978,17 @@ const TAGS = {
   bil: [TG('braendstof','Brændstof/opladning','⛽','braendstof'), TG('parkering','Parkering','🅿️',null), TG('vask','Bilvask','🧽',null), TG('service','Service og dæk','🔧','service')],
 };
 const ownItem = id => { const it = itemById(id); return it && it.on && condOk(it.cond) ? it : null; };
+/* når en konto slås til/fra, flyttes denne periodes udgifter med over på den rigtige konto */
+function reassignAccounts(){
+  const pk = curPeriod().key;
+  const plejeTags = TAGS.pleje.map(t => t.id);
+  S.entries.forEach(e => {
+    if (e.p !== pk || e.type !== 'expense') return;
+    const it = itemById(e.item);
+    if (it) e.acc = accOf(it);
+    else if (plejeTags.includes(e.tag) && ['hverdag', 'pleje'].includes(e.acc)) e.acc = accEnabled('pleje') ? 'pleje' : 'hverdag';
+  });
+}
 function homeGroups(){
   const h = S.household, g = [], mad = ownItem('mad');
   g.push({key: 'hverdag', name: 'Hverdag', ic: '🛒', acc: mad ? accOf(mad) : 'hverdag', def: 'dagligvarer', tags: [...TAGS.hverdag, ...(h.pet ? TAGS.pet : [])]});
@@ -2139,7 +2150,7 @@ document.addEventListener('change', e => {
   else if (t === 'item-mstart'){ itemById(id).mStart = Number(el.value); }
   else if (t === 'inc-on'){ S.income.find(x => x.id === id).on = el.checked; }
   else if (t === 'inc-freq'){ S.income.find(x => x.id === id).freq = el.value; }
-  else if (t === 'acc-on'){ S.enabled[id] = el.checked; S._accTouched = true; }
+  else if (t === 'acc-on'){ S.enabled[id] = el.checked; S._accTouched = true; reassignAccounts(); }
   else if (t === 'payday-day'){ S.payday.day = Number(el.value); }
   else if (t === 'invest-on'){ S.invest.on = el.checked; }
   else if (t === 'dream-emoji'){ dreamById(id).emoji = el.value; }
