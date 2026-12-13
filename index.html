@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Mit budget</title>
-<meta name="claude:search" content="Et personligt husholdningsbudget til mobilen. En guide fører brugeren gennem indtægter, faste regninger, konti og drømme og laver en plan for bankens konti og overførsler. Forsiden viser et dagsbeløb til tant og fjas og hurtigknapper til at registrere køb. Rolig, varm stil med drømmekrukker, der fyldes op.">
+<meta name="claude:search" content="Et personligt husholdningsbudget til mobilen. En guide fører brugeren gennem indtægter, faste regninger, konti og drømme og laver en plan for bankens konti og overførsler. Forsiden viser et dagsbeløb til fornøjelser og hurtigknapper til at registrere køb. Rolig, varm stil med drømmekrukker, der fyldes op.">
 <style>
 :root{--bg:#F8F5F0;--card:#fff;--ink:#2A2925;--muted:#7A756C;--line:#E7E0D5;--accent:#4F7D63;--accent-d:#3F6750;--accent-soft:#E4EEE7;--warm:#B9714E;--warm-soft:#F6E6DC;--amber:#B98A2E;--amber-soft:#F6EDD6;--r:18px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -149,6 +149,14 @@ input.big{font-size:40px;font-weight:700;text-align:center;padding:12px;border-r
 tr.go{cursor:pointer}
 tr.go td:first-child:after{content:' ›';color:var(--muted)}
 .center{text-align:center}
+.srow{padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+.srow:first-child{border-top:0}
+.bar.thin{height:6px;margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{border:1.5px solid var(--line);background:#fff;border-radius:20px;padding:8px 12px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+.chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.banner{display:flex;align-items:center;gap:10px;padding:10px 12px}
+.qbtn{min-height:58px;padding:12px}
 .mt{margin-top:16px}
 </style>
 </head>
@@ -207,7 +215,7 @@ const ACCOUNTS = [
    desc:'Husleje, el, forsikringer og abonnementer. Pengene står klar, når regningerne kommer.'},
   {id:'hverdag', name:'Hverdag', icon:'🛒', kind:'var', core:true, card:true,
    desc:'Mad og det, du køber løbende i hverdagen.'},
-  {id:'tantfjas', name:'Tant og fjas', icon:'☕', kind:'var', core:true, card:true,
+  {id:'tantfjas', name:'Fornøjelser', icon:'☕', kind:'var', core:true, card:true,
    desc:'Café, biograf og små glæder – penge du må bruge uden dårlig samvittighed.'},
   {id:'buffer', name:'Buffer', icon:'🛟', kind:'saving', core:true, card:false,
    desc:'Til det uventede, så en uventet regning ikke vælter det hele.'},
@@ -275,7 +283,7 @@ const TEMPLATE = [
   T('boern','lommepenge','Lommepenge',200,'m','boern','fixed',true,'', {cond:'kids'}),
   T('boern','boernandet','Andet til børnene',300,'m','boern','var',true,'Fødselsdage, udflugter, skoleting.', {ic:'🎈', cond:'kids'}),
 ];
-const FAVORITES = ['mad','toej','toej_a2','cafe','takeaway','oplevelser','smaating','braendstof'];
+const FAVORITES = ['mad','toej','toej_a2','braendstof'];
 const REMEMBER = ['netflix','viaplay','max','disney','tv2play','spotify','icloud','fitness','frisor','negle','tandlaege','briller','gaver','indbo','fagforening','akasse','sulan'];
 
 const INCOME_TEMPLATE = [
@@ -291,12 +299,12 @@ const PAGES = {
     groups:[['bolig','Bolig'],['forbindelse','Telefon og internet'],['arbejde','Arbejde og transport'],['abonnement','Abonnementer'],['andet','Andet']]},
   hverdag: {title:'Hverdag', lead:'Mad og det, du køber løbende. Hver post bliver til en knap på forsiden, så du hurtigt kan skrive, hvad du har brugt.',
     groups:[['hverdag','Hverdag'],['pleje','Personlig pleje'],['dyr','Kæledyr']]},
-  tantfjas: {title:'Tant og fjas', lead:'Penge til hygge og små glæder. Det er sundt at have dem – så kan du bruge dem med god samvittighed.',
-    groups:[['tantfjas','Tant og fjas'],['gaver','Gaver']]},
+  tantfjas: {title:'Fornøjelser', lead:'Penge til hygge og små glæder. Det er sundt at have dem – så kan du bruge dem med god samvittighed.',
+    groups:[['tantfjas','Fornøjelser'],['gaver','Gaver']]},
   bil: {title:'Bil', lead:'Det koster mere at have bil, end man tror. Få det hele med.', groups:[['bil','Bil']]},
   boern: {title:'Børn', lead:'Det, børnene koster. Beløbene er forslag – ret dem til jeres hverdag.', groups:[['boern','Børn']]},
 };
-const STEP_NAMES = {velkommen:'Velkommen', husstand:'Husstand', indtaegter:'Indtægter', konti:'Konti', regninger:'Regninger', hverdag:'Hverdag', tantfjas:'Tant og fjas', bil:'Bil', boern:'Børn', husket:'Har du husket?', droemme:'Drømme', overblik:'Overblik', bank:'Banken'};
+const STEP_NAMES = {velkommen:'Velkommen', husstand:'Husstand', indtaegter:'Indtægter', konti:'Konti', regninger:'Regninger', hverdag:'Hverdag', tantfjas:'Fornøjelser', bil:'Bil', boern:'Børn', husket:'Har du husket?', droemme:'Drømme', overblik:'Overblik', bank:'Banken'};
 
 /* ---------- state ---------- */
 function defaultState(){
@@ -684,7 +692,7 @@ function wOverview(){
   else msg = `<div class="card soft"><p><b>Godt. Du har ${kr(t.rest)} til overs hver måned.</b></p>
     <p class="small">Penge, der ikke har et formål, har det med at forsvinde. Vil du give dem et?</p>
     <div class="btns"><button class="btn small" data-act="rest-to" data-to="buffer">Læg dem i bufferen</button>
-    ${realDreams().length ? `<button class="btn small soft" data-act="rest-to" data-to="tantfjas">Mere til tant og fjas</button>` : ''}</div></div>`;
+    ${realDreams().length ? `<button class="btn small soft" data-act="rest-to" data-to="tantfjas">Mere til fornøjelser</button>` : ''}</div></div>`;
   return `
   <h1>Dit overblik</h1>
   <p class="lead">Sådan ser din måned ud. Tryk på en linje for at gå tilbage og rette den.</p>
@@ -734,7 +742,7 @@ function bankHtml(){
   </div>
   <div class="card soft small">
     <p><b>Overfør hver måned:</b> ${transferDay()}. Så bliver pengene flyttet, før du kan nå at bruge dem.</p>
-    <p><b>Kort:</b> Brug kortet til Hverdag i supermarkedet. Tant og fjas kan få sit eget kort – eller du kan koble MobilePay til den konto.</p>
+    <p><b>Kort:</b> Brug kortet til Hverdag i supermarkedet. Fornøjelser kan få sit eget kort – eller du kan koble MobilePay til den konto.</p>
     <p style="margin:0"><b>Drømme:</b> Én opsparingskonto i banken er nok. Appen holder styr på, hvor meget der hører til hver drøm.</p>
   </div>
   ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på Regninger, så vær lidt forsigtig, indtil der står lidt ekstra. Kan du, så sæt et lille startbeløb ind.</p></div>` : ''}
@@ -750,14 +758,14 @@ function wBank(){
 
 /* ======================= HOVEDSKÆRM ======================= */
 function viewMain(){
-  const v = ({hjem: vHome, droemme: vDreams, historik: vHistory, mere: vMore, bank: vBankMain, juster: vAdjust, backup: vBackup, paamind: vReminder})[UI.tab] || vHome;
-  const tabs = [['hjem','🏡','Hjem'],['droemme','✨','Drømme'],['historik','🧾','Historik'],['mere','⚙️','Mere']];
-  const mainTab = ['bank','juster','backup','paamind'].includes(UI.tab) ? 'mere' : UI.tab;
+  const v = ({hjem: vHome, overblik: vOverview, konto: vAccount, droemme: vDreams, historik: vHistory, mere: vMore, bank: vBankMain, juster: vAdjust, backup: vBackup, paamind: vReminder})[UI.tab] || vHome;
+  const tabs = [['hjem','🏡','Hjem'],['overblik','📊','Overblik'],['mere','⚙️','Mere']];
+  const mainTab = ['bank','juster','backup','paamind'].includes(UI.tab) ? 'mere' : (['droemme','historik','konto'].includes(UI.tab) ? 'overblik' : UI.tab);
   return `<div class="wrap">${v()}</div>
   <nav class="tabs"><div class="in">${tabs.map(([k, i, l]) => `<button class="${mainTab === k ? 'on' : ''}" data-act="tab" data-tab="${k}"><span class="ti">${i}</span>${l}</button>`).join('')}</div></nav>`;
 }
 function homeMessage(d){
-  if (d.st.budget <= 0) return 'Du har ikke sat penge af til tant og fjas. Det er okay – men lidt luft gør det lettere at holde budgettet.';
+  if (d.st.budget <= 0) return 'Du har ikke sat penge af til fornøjelser. Det er okay – men lidt luft gør det lettere at holde budgettet.';
   if (d.left < 0) return 'Ikke din letteste periode. Måske en rolig uge – eller flyt lidt fra en anden konto.';
   const r = d.perDay / (d.planned || 1);
   if (r >= 1.05) return 'Du ligger fint. Godt gået.';
@@ -780,68 +788,155 @@ function weekLine(){
   if (spent < budget - 50) return `En rolig uge – ${kr(budget - spent)} under det planlagte.`;
   return '';
 }
+const GROUPS = {
+  tantfjas: {name:'Fornøjelser', ic:'☕', sub:'Café, takeaway, oplevelser', match: it => it.g === 'tantfjas'},
+  pleje: {name:'Personlig pleje', ic:'💅', sub:'Frisør, negle m.m.', match: it => it.g === 'pleje'},
+};
+const inGroup = it => Object.values(GROUPS).some(g => g.match(it));
+const groupItems = g => activeItems().filter(it => it.kind === 'var' && GROUPS[g].match(it));
+function shortMsg(d){
+  if (d.st.budget <= 0) return '';
+  if (d.left < 0) return 'lidt over – tag en rolig uge';
+  const r = d.perDay / (d.planned || 1);
+  if (r >= 1.05) return 'du ligger fint';
+  if (r >= 0.9) return 'lige på sporet';
+  if (r >= 0.6) return 'lidt stramt';
+  return 'ikke meget tilbage';
+}
+function statusRow(a, extra){
+  const s = accStatus(a.id);
+  const pct = s.budget > 0 ? Math.min(100, Math.max(0, s.spent / s.budget * 100)) : (s.spent > 0 ? 100 : 0);
+  return `<div class="srow" data-act="acc-open" data-id="${a.id}">
+    <div class="between"><span>${a.icon} <b>${a.name}</b></span><span class="left" style="font-weight:600;${s.left < 0 ? 'color:var(--warm)' : ''}">${s.left < 0 ? kr(-s.left) + ' over' : kr(s.left) + ' tilbage'}</span></div>
+    <div class="bar thin ${tone(s.left, s.budget)}"><i style="width:${pct}%"></i></div>
+    ${extra ? `<div class="tiny muted" style="margin-top:4px">${extra}</div>` : ''}</div>`;
+}
+function tile(act, attrs, ic, nm, sub){
+  return `<button class="qbtn" data-act="${act}" ${attrs}><span class="ic">${ic}</span><span><div class="nm">${esc(nm)}</div>${sub ? `<div class="ac">${esc(sub)}</div>` : ''}</span></button>`;
+}
 function vHome(){
-  const p = curPeriod(), d = dailyInfo();
-  const accs = varAccounts();
+  const d = dailyInfo();
   const allVar = activeItems().filter(it => it.kind === 'var');
-  const btns = allVar.filter(it => it.fav);
-  const pleje = allVar.filter(it => it.g === 'pleje');
-  btns.sort((a, b) => accs.findIndex(x => x.id === accOf(a)) - accs.findIndex(x => x.id === accOf(b)));
+  const order = varAccounts().map(a => a.id);
+  const singles = allVar.filter(it => it.fav && !inGroup(it))
+    .sort((x, y) => (x.id === 'mad' ? -1 : y.id === 'mad' ? 1 : order.indexOf(accOf(x)) - order.indexOf(accOf(y))));
+  const tiles = [];
+  const mad = singles.find(it => it.id === 'mad');
+  if (mad) tiles.push(tile('spend', `data-id="mad"`, mad.ic, mad.name, ''));
+  if (groupItems('tantfjas').length) tiles.push(tile('group-open', `data-g="tantfjas"`, GROUPS.tantfjas.ic, 'Fornøjelser', ''));
+  singles.filter(it => it.id !== 'mad').forEach(it => tiles.push(tile('spend', `data-id="${it.id}"`, it.ic || ACC[accOf(it)].icon, itemTitle(it), it.person ? it.name : '')));
+  if (groupItems('pleje').length) tiles.push(tile('group-open', `data-g="pleje"`, GROUPS.pleje.ic, 'Personlig pleje', ''));
+  tiles.push(tile('cash-open', '', '💵', 'Kontanter', ''));
+  tiles.push(`<button class="qbtn more" data-act="more-open">＋ Andet …</button>`);
   const dream = realDreams().find(x => x.saved < x.target) || buffer();
   const nearEnd = d.dl <= 4 && d.left > 50 && dream;
   const reconDue = reconAccounts().length && Date.now() - (S.lastRecon || S.created) > 7 * DAY;
   const backupDue = !S.backup.cloud && Date.now() - (S.backup.lastFile || S.created) > 30 * DAY;
-  const wl = weekLine();
+  const banner = (txt, btn) => `<div class="card soft banner"><span class="grow small">${txt}</span>${btn}</div>`;
+  const main = ['hverdag', 'tantfjas'].map(id => ACC[id]);
+  const msg = shortMsg(d);
   return `
-  <div class="between"><div><h1 style="margin-bottom:0">Hej${S.name ? ' ' + esc(S.name) : ''}</h1>
-  <p class="hello">${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til næste løn</p></div></div>
-  <div class="card daily">
-    <div class="muted small">Du har</div>
-    <div class="num ${d.perDay < 0 ? 'neg' : ''}">${d.perDay < 0 ? '−' : ''}${kr(Math.abs(d.perDay))}</div>
-    <div class="muted small">om dagen til tant og fjas resten af perioden</div>
-    <div class="msg">${homeMessage(d)}</div>
-    ${wl ? `<div class="small muted" style="margin-top:4px">${wl}</div>` : ''}
+  <div class="between" style="margin-bottom:10px"><h1 style="font-size:25px;margin:0">Hej${S.name ? ' ' + esc(S.name) : ''}</h1><span class="small muted">${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til løn</span></div>
+  <div class="card" style="padding:6px 16px 10px">
+    ${statusRow(main[0], '')}
+    ${statusRow(main[1], d.st.budget > 0 ? `ca. ${kr(Math.max(0, d.perDay))} om dagen${msg ? ' · ' + msg : ''}` : '')}
+    <div style="text-align:right;margin-top:2px"><button class="btn link small" data-act="tab" data-tab="overblik">Se alle konti ›</button></div>
   </div>
-  ${nearEnd ? `<div class="card soft"><p class="small" style="margin-bottom:8px">Du har ${kr(d.left)} tilbage på tant og fjas, og lønnen kommer snart. Vil du give dem til ${dream.emoji} ${esc(dream.name)}?</p>
-    <button class="btn small" data-act="to-dream" data-id="${dream.id}" data-amt="${Math.floor(d.left)}" data-from="tantfjas">Flyt til drømmen</button></div>` : ''}
-  ${backupDue ? `<div class="card amber"><p class="small" style="margin-bottom:8px">Det er et stykke tid siden, du tog backup. Tag en nu, så dine tal er sikre, hvis du får ny telefon.</p>
-    <button class="btn small" data-act="tab" data-tab="backup">Tag backup</button></div>` : ''}
-  ${reconDue ? `<div class="card soft"><p class="small" style="margin-bottom:8px"><b>Tid til et hurtigt tjek med banken.</b> Det tager et minut og sikrer, at intet er glemt.</p>
-    <button class="btn small" data-act="recon-open">Tjek nu</button></div>` : ''}
-  <h2>Hvad har du brugt?</h2>
-  <div class="qgrid">${btns.map(it => `<button class="qbtn" data-act="spend" data-id="${it.id}"><span class="ic">${it.ic || ACC[accOf(it)].icon}</span><span><div class="nm">${esc(itemTitle(it))}</div><div class="ac">${it.person ? esc(it.name) : ACC[accOf(it)].name}</div></span></button>`).join('')}
-  ${pleje.length ? `<button class="qbtn" data-act="group-open" data-g="pleje"><span class="ic">💅</span><span><div class="nm">Personlig pleje</div><div class="ac">Frisør, negle m.m.</div></span></button>` : ''}
-  <button class="qbtn" data-act="cash-open"><span class="ic">💵</span><span><div class="nm">Kontanter</div><div class="ac">Hævet i automat</div></span></button>
-  ${allVar.length > btns.length || !btns.length ? `<button class="qbtn more" data-act="more-open">${btns.length ? 'Andet …' : 'Vælg kategori'}</button>` : ''}</div>
-  <h2>Dine konti</h2>
-  ${accs.map(a => { const s = accStatus(a.id); const pct = s.budget > 0 ? Math.min(100, s.spent / s.budget * 100) : (s.spent > 0 ? 100 : 0); const tn = tone(s.left, s.budget);
-    return `<div class="card acc"><div class="top"><span>${a.icon} <b>${a.name}</b></span><span class="left" style="${s.left < 0 ? 'color:var(--warm)' : ''}">${s.left < 0 ? '−' + kr(-s.left) + ' over' : kr(s.left) + ' tilbage'}</span></div>
-    <div class="bar ${tn}"><i style="width:${pct}%"></i></div><div class="tiny muted" style="margin-top:6px">${kr(s.spent)} brugt af ${kr(s.budget)}</div></div>`; }).join('')}
-  <div class="btns"><button class="btn soft" data-act="income-open">+ Penge ind</button><button class="btn soft" data-act="move-open">Flyt mellem konti</button></div>
-  <div class="btns"><button class="btn ghost" data-act="recon-open">Tjek med banken</button></div>
-  <p class="center mt"><button class="btn link" data-act="edit-open">Ret budgettet</button></p>`;
+  <h2 style="margin-top:16px">Hvad har du brugt?</h2>
+  <div class="qgrid">${tiles.join('')}</div>
+  ${nearEnd ? banner(`${kr(d.left)} tilbage på fornøjelser. Til ${dream.emoji} ${esc(dream.name)}?`, `<button class="btn small" data-act="to-dream" data-id="${dream.id}" data-amt="${Math.floor(d.left)}" data-from="tantfjas">Flyt</button>`) : ''}
+  ${reconDue ? banner('Tid til et hurtigt tjek med banken.', `<button class="btn small" data-act="recon-open">Tjek</button>`) : ''}
+  ${backupDue ? banner('Tag en backup af dine tal.', `<button class="btn small" data-act="tab" data-tab="backup">Backup</button>`) : ''}`;
 }
-function groupSheet(g){
-  const list = activeItems().filter(it => it.kind === 'var' && it.g === g);
-  return `<h3>💅 Personlig pleje</h3><p class="small muted">Hvad har du brugt penge på?</p>
-    <div class="qgrid">${list.map(it => `<button class="qbtn" data-act="spend" data-id="${it.id}"><span class="ic">${it.ic || '💅'}</span><span><div class="nm">${esc(itemFull(it))}</div></span></button>`).join('')}</div>
-    <button class="btn ghost mt" data-act="sheet-close">Luk</button>`;
+function vOverview(){
+  const p = curPeriod();
+  const accs = varAccounts();
+  const dreams = [...realDreams(), buffer()].filter(Boolean);
+  return `
+  <h1>Overblik</h1>
+  <p class="hello" style="margin-bottom:10px">${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage til løn</p>
+  <div class="card" style="padding:6px 16px 10px">${accs.map(a => { const s = accStatus(a.id); return statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`); }).join('')}</div>
+  <p class="tiny muted" style="margin-top:-2px">Tryk på en konto for at se, hvad pengene er gået til.</p>
+  <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="income-open">+ Penge ind</button><button class="btn small soft" data-act="move-open">Flyt mellem konti</button><button class="btn small soft" data-act="recon-open">Tjek med banken</button></div>
+  <h2>Drømme</h2>
+  <div class="card" style="padding:6px 16px 10px">${dreams.map(dr => { const pct = dr.target ? Math.min(100, dr.saved / dr.target * 100) : 0;
+    return `<div class="srow" data-act="tab" data-tab="droemme"><div class="between"><span>${dr.emoji} <b>${esc(dr.name || 'Drøm')}</b></span><span class="small muted">${kr(dr.saved)} af ${kr(dr.target)}</span></div><div class="bar thin"><i style="width:${pct}%"></i></div></div>`; }).join('')}</div>
+  <p class="center"><button class="btn link" data-act="tab" data-tab="historik">Se al historik ›</button></p>`;
+}
+function vAccount(){
+  const a = ACC[UI.accId] || ACC.hverdag, s = accStatus(a.id), pk = curPeriod().key;
+  const list = S.entries.filter(e => e.p === pk && ((e.type === 'expense' && e.acc === a.id) || (e.type === 'income' && e.to === a.id) || (e.type === 'move' && (e.to === a.id || e.from === a.id)))).sort((x, y) => y.ts - x.ts);
+  return `${backTo()}
+  <h1>${a.icon} ${a.name}</h1>
+  <div class="card">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`)}</div>
+  <div class="card">${list.length ? list.map(e => { const l = entryLabel(e); const out = e.type === 'expense' || (e.type === 'move' && e.from === a.id);
+    return `<div class="li" data-act="entry-edit" data-id="${e.id}"><div class="ic">${l.ic}</div><div class="grow"><div>${esc(l.t)}</div><div class="tiny muted">${fmtDate(new Date(e.ts))}${e.note ? ' · ' + esc(e.note) : ''}</div></div><div class="amt ${out ? '' : 'pos'}">${out ? '−' : '+'}${kr(e.amount)}</div></div>`; }).join('')
+    : '<p class="small muted" style="margin:0">Intet registreret på denne konto i perioden.</p>'}</div>`;
+}
+const backTo = () => `<button class="btn link" data-act="tab" data-tab="overblik">‹ Overblik</button>`;
+function openGroup(g){
+  const G = GROUPS[g], list = groupItems(g), a = accOf(list[0]), s = accStatus(a);
+  UI.chip = null;
+  openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${G.name}</b><div class="small muted">${ACC[a].name} · ${s.left < 0 ? kr(-s.left) + ' over' : kr(s.left) + ' tilbage'}</div></div></div>
+    <input id="amt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
+    <div class="chips">${list.map(it => `<button class="chip" data-act="chip" data-id="${it.id}">${it.ic || ''} ${esc(itemFull(it))}</button>`).join('')}</div>
+    <p class="tiny muted" style="margin:6px 0 0">Valgfrit – vælg hvad det var, hvis du vil.</p>
+    <input id="note" placeholder="Note (valgfri)" style="margin-top:10px" enterkeyhint="done">
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="group-save" data-g="${g}">Gem</button></div>`);
+  $('#amt').focus();
+}
+function saveGroup(g){
+  const amount = parseAmount($('#amt').value);
+  if (!(amount > 0)){ $('#amt').focus(); $('#amt').style.borderColor = 'var(--warm)'; return; }
+  const G = GROUPS[g], list = groupItems(g), it = UI.chip ? itemById(UI.chip) : null;
+  const a = accOf(it || list[0]), now = Date.now();
+  const e = {id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'expense', item: it ? it.id : null, acc: a, amount, note: $('#note').value.trim()};
+  if (!it){ e.label = G.name; e.ic = G.ic; }
+  S.entries.push(e); save(); closeSheet(); rerenderKeep(); spendToast(e, a);
+}
+function spendToast(e, a){
+  const s = accStatus(a);
+  let msg;
+  if (s.left >= 0){
+    msg = `${ACC[a].name}: ${kr(s.left)} tilbage.`;
+    if (a === 'tantfjas'){ const d = dailyInfo(); msg = `Gemt. Du har nu ca. ${kr(d.perDay)} om dagen til fornøjelser.`; }
+  } else msg = `Du er ${kr(-s.left)} over på ${ACC[a].name.toLowerCase()}. Det går nok – du kan flytte lidt fra en anden konto.`;
+  toast(msg, {label: 'Fortryd', fn: () => { S.entries = S.entries.filter(x => x.id !== e.id); save(); rerenderKeep(); toast('Fjernet.'); }});
+}
+function openStart(){
+  const p = curPeriod();
+  openSheet(`<h3>Hvor mange penge har du lige nu?</h3>
+    <p class="small muted">Din lønperiode startede ${fmtDate(p.start)}, så noget er måske allerede brugt. Skriv, hvad der er tilbage til hver ting, indtil du får løn igen – så passer tallene fra start.</p>
+    ${varAccounts().map(a => `<label class="f">${a.icon} ${a.name}</label><input data-start="${a.id}" inputmode="decimal" placeholder="${krs(accStatus(a.id).left)} kr. (hele budgettet)">`).join('')}
+    <div class="btns"><button class="btn ghost" data-act="start-skip">Spring over</button><button class="btn" data-act="start-save">Gem</button></div>
+    <p class="tiny muted">Spring over, hvis du lige har fået løn. Fra næste lønningsdag bruger appen de fulde budgetter.</p>`, true);
+}
+function saveStart(){
+  const cur = curPeriod().key, carry = S.carry[cur] = S.carry[cur] || {};
+  document.querySelectorAll('[data-start]').forEach(i => {
+    if (i.value.trim() === '') return;
+    const a = i.dataset.start, v = parseAmount(i.value), st = accStatus(a, cur);
+    carry[a] = (carry[a] || 0) + (v - st.left);
+  });
+  save(); closeSheet(); render();
+  toast('Dit budget er klar. Brug knapperne, når du har købt noget. 🌿', null, 6000);
 }
 function moreSheet(){
   const items = activeItems().filter(it => it.kind === 'var');
   const groups = varAccounts().map(a => ({a, list: items.filter(it => accOf(it) === a.id)})).filter(g => g.list.length);
-  return `<h3>Alle kategorier</h3>
-    <p class="small muted">Tryk på en kategori for at skrive, hvad du har brugt. Tryk på ★ for at vise den på forsiden.</p>
+  return `<h3>Andet</h3>
+    <div class="btns" style="margin-top:6px"><button class="btn small soft" data-act="income-open">+ Penge ind</button><button class="btn small soft" data-act="move-open">Flyt mellem konti</button></div>
+    <p class="small muted" style="margin-top:14px">Tryk på en kategori for at skrive, hvad du har brugt. ★ viser den på forsiden.</p>
     ${groups.map(g => `<div class="tiny muted" style="margin:14px 0 2px">${g.a.icon} ${g.a.name}</div>
       <div class="card" style="padding:4px 8px 4px 14px;margin:4px 0">${g.list.map(it => `
         <div class="li" style="cursor:default"><div class="ic">${it.ic || g.a.icon}</div>
         <div class="grow" data-act="spend" data-id="${it.id}" style="cursor:pointer">${esc(itemFull(it))}</div>
-        <button class="star ${it.fav ? 'on' : ''}" data-act="fav" data-id="${it.id}" aria-label="Vis på forsiden">${it.fav ? '★' : '☆'}</button></div>`).join('')}</div>`).join('')}
+        ${inGroup(it) ? '' : `<button class="star ${it.fav ? 'on' : ''}" data-act="fav" data-id="${it.id}" aria-label="Vis på forsiden">${it.fav ? '★' : '☆'}</button>`}</div>`).join('')}</div>`).join('')}
     <button class="btn ghost mt" data-act="sheet-close">Luk</button>`;
 }
 function vDreams(){
   const list = [...realDreams(), buffer()].filter(Boolean);
-  return `
+  return `${backTo()}
   <h1>Dine drømme</h1>
   <p class="lead">Hver gang du sparer lidt, kommer du tættere på.</p>
   ${S.balanced > 0 ? `<div class="card soft"><p class="small" style="margin:0">Du har klaret ${S.balanced} ${S.balanced === 1 ? 'periode' : 'perioder'} i balance. Det er godt gået.</p></div>` : ''}
@@ -872,7 +967,7 @@ function vHistory(){
   const list = S.entries.filter(e => e.p === k).sort((a, b) => b.ts - a.ts);
   const spent = list.filter(e => e.type === 'expense').reduce((s, e) => s + e.amount, 0);
   let lastDay = '';
-  return `
+  return `${backTo()}
   <h1>Historik</h1>
   <select data-ch="hist-period" style="margin:6px 0 4px">${keys.map(x => { const p = periodFor(fromIso(x)); return `<option value="${x}" ${x === k ? 'selected' : ''}>${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))}${x === curPeriod().key ? ' (nu)' : ''}</option>`; }).join('')}</select>
   <p class="small muted">Brugt i perioden: <b>${kr(spent)}</b> · Tryk på en linje for at rette eller slette.</p>
@@ -1069,14 +1164,7 @@ function saveSpend(id){
   if (!(amount > 0)){ $('#amt').focus(); $('#amt').style.borderColor = 'var(--warm)'; return; }
   const it = itemById(id), a = accOf(it), now = Date.now();
   const e = {id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'expense', item: id, acc: a, amount, note: $('#note').value.trim()};
-  S.entries.push(e); save(); closeSheet(); rerenderKeep();
-  const s = accStatus(a);
-  let msg;
-  if (s.left >= 0){
-    msg = `${ACC[a].name}: ${kr(s.left)} tilbage.`;
-    if (a === 'tantfjas'){ const d = dailyInfo(); msg = `Gemt. Du har nu ${kr(d.perDay)} om dagen til tant og fjas.`; }
-  } else msg = `Du er ${kr(-s.left)} over på ${ACC[a].name.toLowerCase()}. Det går nok – du kan flytte lidt fra en anden konto.`;
-  toast(msg, {label: 'Fortryd', fn: () => { S.entries = S.entries.filter(x => x.id !== e.id); save(); rerenderKeep(); toast('Fjernet.'); }});
+  S.entries.push(e); save(); closeSheet(); rerenderKeep(); spendToast(e, a);
 }
 function accOptions(sel, includeDreams, excl){
   const accs = varAccounts().filter(a => a.id !== excl).map(a => { const s = accStatus(a.id); return `<option value="${a.id}" ${sel === a.id ? 'selected' : ''}>${a.icon} ${a.name} (${kr(s.left)})</option>`; });
@@ -1392,13 +1480,18 @@ const ACT = {
   'recon-open': openRecon, 'recon-check': reconCheck,
   'recon-apply': () => reconApply(true), 'recon-skip': () => reconApply(false),
   'cash-open': openCash, 'cash-save': saveCash,
-  'group-open': el => openSheet(groupSheet(el.dataset.g)),
+  'group-open': el => openGroup(el.dataset.g),
+  'group-save': el => saveGroup(el.dataset.g),
+  chip: el => { UI.chip = UI.chip === el.dataset.id ? null : el.dataset.id; document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.id === UI.chip)); },
+  'acc-open': el => { UI.accId = el.dataset.id; UI.tab = 'konto'; render(); },
+  'start-save': saveStart,
+  'start-skip': () => { closeSheet(); toast('Dit budget er klar. Brug knapperne, når du har købt noget. 🌿', null, 6000); },
   fav: el => { const it = itemById(el.dataset.id); it.fav = !it.fav; save(); $('#sheetBody').innerHTML = moreSheet(); rerenderKeep(); },
   'goto-step': el => { if (curStep() === 'husstand') applyHousehold(); S.step = Number(el.dataset.i); save(); render(); },
   finish: () => {
     S.setupDone = true; S.lastPeriod = curPeriod().key; save();
     UI.screen = 'main'; UI.tab = 'hjem'; render();
-    toast('Dit budget er klar. Brug knapperne, når du har købt noget. 🌿', null, 6000);
+    openStart();
   },
   'edit-open': () => { UI.edit = true; UI.screen = 'wizard'; S.step = 0; render(); },
   'edit-done': () => actEditDone(),
@@ -1510,7 +1603,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
-  if (e.target.id === 'amt' || e.target.id === 'note'){ const b = document.querySelector('[data-act="spend-save"]'); if (b){ e.preventDefault(); saveSpend(b.dataset.id); } }
+  if (e.target.id === 'amt' || e.target.id === 'note'){ const b = document.querySelector('[data-act="spend-save"]'); if (b){ e.preventDefault(); saveSpend(b.dataset.id); return; } const g = document.querySelector('[data-act="group-save"]'); if (g){ e.preventDefault(); saveGroup(g.dataset.g); } }
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible'){ if (UI.screen === 'main' && !$('#sheet').classList.contains('show')){ render(); checkRollover(); } }
