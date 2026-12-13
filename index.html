@@ -261,8 +261,8 @@ const TEMPLATE = [
   T('andet','sulan','Tilbagebetaling af SU-lån',0,'m','regninger','fixed',false,'Tilbagebetalingen starter typisk et stykke tid efter endt uddannelse. Du får besked fra Udbetaling Danmark.'),
   T('hverdag','mad','Dagligvarer',2400,'m','hverdag','var',true,'Mad og drikke fra supermarkedet. Et realistisk beløb er bedre end et flot beløb.', {ic:'🛒'}),
   T('hverdag','husholdning','Rengøring og toiletartikler',200,'m','hverdag','var',true,'', {ic:'🧴'}),
-  T('hverdag','toej','Lommepenge',400,'m','hverdag','var',true,'Dine egne penge til tøj, sko og det, du selv har brug for.', {ic:'👛', person:'a1'}),
-  T('hverdag','toej_a2','Lommepenge',400,'m','hverdag','var',true,'Den anden voksnes egne penge til tøj, sko og personlige ting.', {ic:'👛', person:'a2', cond:'two'}),
+  T('hverdag','toej','Lommepenge',600,'m','hverdag','var',true,'Dine egne penge til alt det personlige: tøj, sko, hobby som strikkegarn, bøger og de ting, der ikke hører til andre poster.', {ic:'👛', person:'a1'}),
+  T('hverdag','toej_a2','Lommepenge',600,'m','hverdag','var',true,'Den anden voksnes egne penge til tøj, sko og personlige ting.', {ic:'👛', person:'a2', cond:'two'}),
   T('hverdag','medicin','Medicin og apotek',100,'m','hverdag','var',false,'', {ic:'💊'}),
   T('pleje','frisor','Frisør',350,'m','pleje','var',true,'Hvis du går hver anden måned til 700 kr., er det 350 kr. om måneden.', {ic:'✂️'}),
   T('pleje','negle','Negle',300,'m','pleje','var',false,'', {ic:'💅'}),
@@ -876,12 +876,37 @@ function weekLine(){
   if (spent < budget - 50) return `En rolig uge – ${kr(budget - spent)} under det planlagte.`;
   return '';
 }
-const GROUPS = {
-  tantfjas: {name:'Fornøjelser', ic:'☕', sub:'Café, takeaway, oplevelser', match: it => it.g === 'tantfjas'},
-  pleje: {name:'Personlig pleje', ic:'💅', sub:'Frisør, negle m.m.', match: it => it.g === 'pleje'},
+const TG = (id, name, ic, item) => ({id, name, ic, item});
+const TAGS = {
+  hverdag: [TG('dagligvarer','Dagligvarer','🛒','mad'), TG('bager','Bager','🥐','mad'), TG('toilet','Toiletartikler','🧴','husholdning'), TG('rengoering','Rengøring','🧽','husholdning'), TG('apotek','Apotek','💊','medicin'), TG('hjem','Til hjemmet','🔨',null), TG('transport','Transport og billetter','🚌',null)],
+  pet: [TG('dyr','Kæledyr','🐾','dyrfoder')],
+  tantfjas: [TG('cafe','Café','☕','cafe'), TG('takeaway','Takeaway','🍜','takeaway'), TG('restaurant','Restaurant','🍽️','takeaway'), TG('oplevelser','Biograf og oplevelser','🎬','oplevelser'), TG('shopping','Shopping','🛍️','smaating'), TG('gaver','Gaver','🎁','gaver')],
+  pleje: [TG('frisor','Frisør','✂️','frisor'), TG('negle','Negle','💅','negle'), TG('hudpleje','Hudpleje og makeup','🪞','hudpleje'), TG('tandlaege','Tandlæge','🦷','tandlaege'), TG('traening','Træning','🏃',null)],
+  lomme: [TG('toej','Tøj og sko','👕',null), TG('hobby','Hobby og garn','🧶',null), TG('boeger','Bøger og blade','📚',null), TG('accessories','Taske og accessories','👜',null), TG('elektronik','Elektronik og tilbehør','🎧',null), TG('andet','Andet personligt','✨',null)],
+  kid: [TG('toej','Tøj og sko','👕',null), TG('fritid','Fritid','⚽',null), TG('skole','Skole og udflugt','🎒',null), TG('lomme','Lommepenge','🪙',null), TG('slik','Snacks og slik','🍬',null)],
+  bil: [TG('braendstof','Brændstof/opladning','⛽','braendstof'), TG('parkering','Parkering','🅿️',null), TG('vask','Bilvask','🧽',null), TG('service','Service og dæk','🔧','service')],
 };
-const inGroup = it => Object.values(GROUPS).some(g => g.match(it));
-const groupItems = g => activeItems().filter(it => it.kind === 'var' && GROUPS[g].match(it));
+const ownItem = id => { const it = itemById(id); return it && it.on && condOk(it.cond) ? it : null; };
+function homeGroups(){
+  const h = S.household, g = [], mad = ownItem('mad');
+  g.push({key: 'hverdag', name: 'Hverdag', ic: '🛒', acc: mad ? accOf(mad) : 'hverdag', def: 'dagligvarer', tags: [...TAGS.hverdag, ...(h.pet ? TAGS.pet : [])]});
+  g.push({key: 'tantfjas', name: 'Fornøjelser', ic: '☕', acc: 'tantfjas', tags: TAGS.tantfjas});
+  activeItems().filter(it => it.kind === 'var' && it.person).forEach(it => {
+    const kid = !['a1', 'a2'].includes(it.person);
+    g.push({key: 'p:' + it.id, name: personName(it.person), sub: it.name, ic: it.ic, acc: accOf(it), item: it.id, tags: kid ? TAGS.kid : [], simple: !kid,
+      hint: 'Alt det personlige: tøj, sko, hobby og garn, bøger, en ny taske – alt det, der ikke hører til andre knapper.'});
+  });
+  const pl = activeItems().filter(it => it.kind === 'var' && it.g === 'pleje');
+  if (pl.length) g.push({key: 'pleje', name: 'Personlig pleje', ic: '💅', acc: accOf(pl[0]), tags: TAGS.pleje});
+  g.push({key: 'diverse', name: 'Diverse', ic: '📦', acc: mad ? accOf(mad) : 'hverdag', tags: [], simple: true,
+    hint: 'Det, der ikke passer andre steder: batterier, frimærker, et gebyr, en indsamling. Trækkes fra Hverdag.'});
+  const br = ownItem('braendstof');
+  if (h.car && br) g.push({key: 'bil', name: 'Bil', ic: '🚗', acc: accOf(br), tags: TAGS.bil});
+  g.forEach(x => { if (!x.simple) x.tags = [...x.tags, ...((S.customTags || {})[x.key] || [])]; });
+  return g;
+}
+const groupByKey = k => homeGroups().find(g => g.key === k);
+const inGroup = it => ['mad', 'husholdning', 'medicin', 'dyrfoder', 'braendstof', 'service'].includes(it.id) || ['tantfjas', 'pleje', 'gaver'].includes(it.g) || !!it.person;
 function shortMsg(d){
   if (d.st.budget <= 0) return '';
   if (d.left < 0) return 'lidt over – tag en rolig uge';
@@ -905,15 +930,8 @@ function tile(act, attrs, ic, nm, sub){
 function vHome(){
   const d = dailyInfo();
   const allVar = activeItems().filter(it => it.kind === 'var');
-  const order = varAccounts().map(a => a.id);
-  const singles = allVar.filter(it => it.fav && !inGroup(it))
-    .sort((x, y) => (x.id === 'mad' ? -1 : y.id === 'mad' ? 1 : order.indexOf(accOf(x)) - order.indexOf(accOf(y))));
-  const tiles = [];
-  const mad = singles.find(it => it.id === 'mad');
-  if (mad) tiles.push(tile('spend', `data-id="mad"`, mad.ic, mad.name, ''));
-  if (groupItems('tantfjas').length) tiles.push(tile('group-open', `data-g="tantfjas"`, GROUPS.tantfjas.ic, 'Fornøjelser', ''));
-  singles.filter(it => it.id !== 'mad').forEach(it => tiles.push(tile('spend', `data-id="${it.id}"`, it.ic || ACC[accOf(it)].icon, itemTitle(it), it.person ? it.name : '')));
-  if (groupItems('pleje').length) tiles.push(tile('group-open', `data-g="pleje"`, GROUPS.pleje.ic, 'Personlig pleje', ''));
+  const tiles = homeGroups().map(g => tile('group-open', `data-g="${g.key}"`, g.ic, g.name, g.sub || ''));
+  allVar.filter(it => it.fav && !inGroup(it)).forEach(it => tiles.push(tile('spend', `data-id="${it.id}"`, it.ic || ACC[accOf(it)].icon, itemTitle(it), '')));
   tiles.push(tile('cash-open', '', '💵', 'Kontanter', ''));
   tiles.push(`<button class="qbtn more" data-act="more-open">＋ Andet …</button>`);
   const dream = realDreams().find(x => x.saved < x.target) || buffer();
@@ -963,32 +981,44 @@ function estBanner(){
 function vAccount(){
   const a = ACC[UI.accId] || ACC.hverdag, s = accStatus(a.id), pk = curPeriod().key;
   const list = S.entries.filter(e => e.p === pk && ((e.type === 'expense' && e.acc === a.id) || (e.type === 'income' && e.to === a.id) || (e.type === 'move' && (e.to === a.id || e.from === a.id)))).sort((x, y) => y.ts - x.ts);
+  const by = {};
+  list.filter(e => e.type === 'expense').forEach(e => { const l = entryLabel(e); (by[l.t] = by[l.t] || {ic: l.ic, sum: 0}).sum += e.amount; });
+  const rows = Object.entries(by).sort((x, y) => y[1].sum - x[1].sum), max = rows.length ? rows[0][1].sum : 1;
   return `${backTo()}
   <h1>${a.icon} ${a.name}</h1>
   <div class="card">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`)}</div>
+  ${rows.length ? `<h2>Hvad gik pengene til?</h2><div class="card">${rows.map(([n, v]) => `<div style="padding:6px 0"><div class="between small"><span>${v.ic} ${esc(n)}</span><b>${kr(v.sum)}</b></div><div class="bar thin"><i style="width:${Math.max(3, v.sum / max * 100)}%"></i></div></div>`).join('')}</div><h2>Alle registreringer</h2>` : ''}
   <div class="card">${list.length ? list.map(e => { const l = entryLabel(e); const out = e.type === 'expense' || (e.type === 'move' && e.from === a.id);
     return `<div class="li" data-act="entry-edit" data-id="${e.id}"><div class="ic">${l.ic}</div><div class="grow"><div>${esc(l.t)}</div><div class="tiny muted">${fmtDate(new Date(e.ts))}${e.note ? ' · ' + esc(e.note) : ''}</div></div><div class="amt ${out ? '' : 'pos'}">${out ? '−' : '+'}${kr(e.amount)}</div></div>`; }).join('')
     : '<p class="small muted" style="margin:0">Intet registreret på denne konto i perioden.</p>'}</div>`;
 }
 const backTo = () => `<button class="btn link" data-act="tab" data-tab="overblik">‹ Overblik</button>`;
-function openGroup(g){
-  const G = GROUPS[g], list = groupItems(g), a = accOf(list[0]), s = accStatus(a);
-  UI.chip = null;
-  openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${G.name}</b><div class="small muted">${ACC[a].name} · ${s.left < 0 ? kr(-s.left) + ' over' : kr(s.left) + ' tilbage'}</div></div></div>
+function chipsHtml(G){
+  return G.tags.map(t => `<button class="chip ${UI.chip === t.id ? 'on' : ''}" data-act="chip" data-id="${t.id}">${t.ic || ''} ${esc(t.name)}</button>`).join('')
+    + `<button class="chip" data-act="tag-add" style="border-style:dashed">＋ Eget valg</button>`;
+}
+function openGroup(k){
+  const G = groupByKey(k); if (!G) return;
+  const s = accStatus(G.acc);
+  UI.chip = G.def || null; UI.grp = k;
+  openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${ACC[G.acc].name} · ${s.left < 0 ? kr(-s.left) + ' over' : kr(s.left) + ' tilbage'}</div></div></div>
     <input id="amt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
-    <div class="chips">${list.map(it => `<button class="chip" data-act="chip" data-id="${it.id}">${it.ic || ''} ${esc(itemFull(it))}</button>`).join('')}</div>
-    <p class="tiny muted" style="margin:6px 0 0">Valgfrit – vælg hvad det var, hvis du vil.</p>
-    <input id="note" placeholder="Note (valgfri)" style="margin-top:10px" enterkeyhint="done">
-    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="group-save" data-g="${g}">Gem</button></div>`);
+    ${G.simple ? `<p class="small muted" style="margin:12px 0 0">${G.hint}</p>` : `<div class="chips" id="chips">${chipsHtml(G)}</div>
+    <div id="addTag"></div>
+    <p class="tiny muted" style="margin:6px 0 0">Vælg hvad det var – så kan du senere se, hvor pengene går hen.</p>`}
+    <input id="note" placeholder="${G.simple ? 'Note (valgfri) – f.eks. strikkegarn' : 'Note (valgfri)'}" style="margin-top:10px" enterkeyhint="done">
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="group-save" data-g="${k}">Gem</button></div>`);
   $('#amt').focus();
 }
-function saveGroup(g){
+function saveGroup(k){
   const amount = parseAmount($('#amt').value);
   if (!(amount > 0)){ $('#amt').focus(); $('#amt').style.borderColor = 'var(--warm)'; return; }
-  const G = GROUPS[g], list = groupItems(g), it = UI.chip ? itemById(UI.chip) : null;
-  const a = accOf(it || list[0]), now = Date.now();
-  const e = {id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'expense', item: it ? it.id : null, acc: a, amount, note: $('#note').value.trim()};
-  if (!it){ e.label = G.name; e.ic = G.ic; }
+  const G = groupByKey(k), tag = G.tags.find(t => t.id === UI.chip);
+  const mapped = !G.item && tag && tag.item ? ownItem(tag.item) : null;
+  const item = G.item || (mapped ? mapped.id : null);
+  const a = G.item ? G.acc : (mapped ? accOf(mapped) : G.acc), now = Date.now();
+  const label = tag ? (G.item ? `${tag.name} – ${G.name}` : tag.name) : (G.item ? `${G.sub} – ${G.name}` : G.name);
+  const e = {id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'expense', item, acc: a, amount, note: $('#note').value.trim(), tag: tag ? tag.id : null, label, ic: tag ? tag.ic : G.ic};
   S.entries.push(e); save(); closeSheet(); rerenderKeep(); spendToast(e, a);
 }
 function spendToast(e, a){
@@ -1587,6 +1617,10 @@ const ACT = {
   'cash-open': openCash, 'cash-save': saveCash,
   'group-open': el => openGroup(el.dataset.g),
   'group-save': el => saveGroup(el.dataset.g),
+  'tag-add': () => { $('#addTag').innerHTML = `<div class="row" style="margin-top:8px"><input id="newTag" placeholder="F.eks. Ridning" style="flex:1"><button class="btn small" data-act="tag-save">Tilføj</button></div>`; $('#newTag').focus(); },
+  'tag-save': () => { const n = $('#newTag').value.trim(); if (!n) return; S.customTags = S.customTags || {}; const id = 'c' + uid();
+    (S.customTags[UI.grp] = S.customTags[UI.grp] || []).push({id, name: n, ic: '🏷️', item: null}); UI.chip = id; save();
+    $('#chips').innerHTML = chipsHtml(groupByKey(UI.grp)); $('#addTag').innerHTML = ''; },
   chip: el => { UI.chip = UI.chip === el.dataset.id ? null : el.dataset.id; document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.id === UI.chip)); },
   'acc-open': el => { UI.accId = el.dataset.id; UI.tab = 'konto'; render(); },
   'start-save': saveStart,
