@@ -363,7 +363,7 @@ function migrate(d){
   s.enabled = {...base.enabled, ...(d.enabled || {})};
   s.backup = {...base.backup, ...(d.backup || {})};
   s.invest = {...base.invest, ...(d.invest || {})};
-  if (!Array.isArray(s.invest.list)) s.invest.list = [{id: 'inv1', name: (d.invest && d.invest.name) || 'Aktiesparekonto', monthly: (d.invest && d.invest.monthly) || 500}];
+  if (d.invest && !Array.isArray(d.invest.list)) s.invest.list = [{id: 'inv1', name: d.invest.name || 'Aktiesparekonto', monthly: d.invest.monthly ?? 500}];
   const haveInc = new Set((s.income || []).map(i => i.id));
   INCOME_TEMPLATE.forEach(t => { if (!haveInc.has(t.id)) s.income.push({...t, on: false}); });
   // nye skabelonposter i fremtidige versioner tilføjes uden at røre eksisterende
@@ -572,7 +572,7 @@ function wWelcome(){
     <div class="mt"><button class="btn" data-act="quick-start">Hurtig start · ca. 5 min</button></div>
     <p class="tiny muted center" style="margin:6px 0 0">Fem spørgsmål. Resten udfyldes med typiske beløb, som du kan rette senere.</p>
     <div class="mt"><button class="btn ghost" data-act="full-start">Gennemgå det hele · ca. 15 min</button></div>
-    <p class="center mt"><button class="btn link" data-act="restore-open">Har du en gendannelseskode? Hent dine data</button></p>
+    <p class="center mt"><button class="btn link" data-act="restore-open">Har du allerede en konto? Log ind</button></p>
   </div>`;
 }
 function seg(path, val, opts){
@@ -1346,12 +1346,12 @@ function vBackup(){
     ${c ? `
       <p><span class="pill ok">Slået til</span> <span class="small muted">${c.lastSync ? 'Senest gemt ' + fmtDate(new Date(c.lastSync)) + ' kl. ' + fmtTime(new Date(c.lastSync)) : 'Venter på første backup'}</span></p>
       ${c.error ? `<p class="small" style="color:var(--warm)">${esc(c.error)}</p>` : ''}
-      <p class="small">Dine tal bliver krypteret på telefonen, før de sendes. Kun den, der har din kode, kan læse dem.</p>
-      <label class="f">Din gendannelseskode</label>
-      <div class="code" style="${UI.showCode ? '' : 'font-size:15px;white-space:nowrap'}">${UI.showCode ? esc(c.code) : '••••• ••••• ••••• •••••'}</div>
-      <div class="btns"><button class="btn small soft" data-act="code-toggle">${UI.showCode ? 'Skjul' : 'Vis kode'}</button><button class="btn small soft" data-act="code-copy">Kopiér</button><button class="btn small soft" data-act="cloud-now">Gem nu</button></div>
-      <button class="btn link mt" style="color:var(--warm)" data-act="cloud-off">Slå automatisk backup fra</button>`
-    : `<p class="small">Appen gemmer automatisk en krypteret kopi, hver gang du skriver noget. Får du ny telefon, skriver du bare din kode – så er alt tilbage.</p>
+      ${c.email ? `<p class="small">Logget ind som <b>${esc(c.email)}</b>. Dine tal er låst med din adgangskode – kun du kan læse dem.</p>
+      <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="cloud-now">Gem nu</button><button class="btn small soft" data-act="login-mail">Send login til min mail</button><button class="btn small soft" data-act="pw-open">Skift adgangskode</button></div>`
+      : `<p class="small">Du bruger en gendannelseskode. Skift til e-mail og adgangskode – det er nemmere at huske.</p>
+      <div class="btns"><button class="btn small" data-act="cloud-setup">Skift til e-mail og adgangskode</button><button class="btn small soft" data-act="cloud-now">Gem nu</button></div>`}
+      <button class="btn link mt" style="color:var(--warm)" data-act="cloud-off">Log ud og slå backup fra</button>`
+    : `<p class="small">Appen gemmer automatisk en låst kopi, hver gang du skriver noget. Får du ny telefon, logger du bare ind med e-mail og adgangskode – så er alt tilbage.</p>
       <button class="btn" data-act="cloud-setup">Slå automatisk backup til</button>`}
   </div>
   <h2>Backup-fil</h2>
@@ -1360,8 +1360,8 @@ function vBackup(){
     <div class="btns"><button class="btn soft" data-act="file-save">Gem backup-fil</button><button class="btn ghost" data-act="file-load">Hent backup-fil</button></div>
   </div>
   <h2>Ny telefon?</h2>
-  <div class="card small"><p style="margin:0">Åbn appen i Safari på den nye telefon og vælg "Føj til hjemmeskærm". Gå så til <b>Mere → Backup</b> (eller tryk "Har du en gendannelseskode?" på velkomstskærmen) og hent dine data.</p></div>
-  <button class="btn link" data-act="restore-open">Hent data med en gendannelseskode</button>`;
+  <div class="card small"><p style="margin:0">Åbn appen i Safari på den nye telefon og vælg "Føj til hjemmeskærm". Tryk så <b>Log ind</b> på velkomstskærmen (eller her) og skriv din e-mail og adgangskode.</p></div>
+  <button class="btn link" data-act="restore-open">Log ind og hent mine data</button>`;
 }
 
 /* ======================= SHEET + TOAST ======================= */
@@ -1584,6 +1584,17 @@ async function deriveKeys(code){
   const key = await crypto.subtle.importKey('raw', bits.slice(64, 96), 'AES-GCM', false, ['encrypt', 'decrypt']);
   return keyCache[c] = {id: hex(bits.slice(0, 32)), token: hex(bits.slice(32, 64)), key};
 }
+const normEmail = e => String(e || '').trim().toLowerCase();
+async function deriveLogin(email, pw){
+  const ck = 'L:' + normEmail(email) + ':' + pw;
+  if (keyCache[ck]) return keyCache[ck];
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('mitbudget/v2/' + normEmail(email)), iterations: 300000}, base, 768));
+  const key = await crypto.subtle.importKey('raw', bits.slice(64, 96), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  return keyCache[ck] = {id: hex(bits.slice(0, 32)), token: hex(bits.slice(32, 64)), key};
+}
+const cloudKeys = c => c.email ? deriveLogin(c.email, c.pw) : deriveKeys(c.code);
 async function encryptState(key){
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = {...S, backup: {...S.backup, cloud: null}};
@@ -1601,7 +1612,7 @@ async function cloudPush(){
   const c = S.backup.cloud; if (!c || cloudBusy) return false;
   cloudBusy = true;
   try {
-    const k = await deriveKeys(c.code);
+    const k = await cloudKeys(c);
     const body = await encryptState(k.key);
     const r = await fetch('api/backup/' + k.id, {method: 'PUT', headers: {'content-type': 'application/json', 'x-write-token': k.token}, body});
     if (!r.ok) throw new Error(r.status === 404 || r.status === 405 ? 'Backup-tjenesten svarer ikke. Er den sat op i Cloudflare?' : 'Backup fejlede (' + r.status + ').');
@@ -1613,47 +1624,113 @@ async function cloudPush(){
   } finally { cloudBusy = false; if (UI.tab === 'backup' && UI.screen === 'main') rerenderKeep(); }
 }
 function cloudSetup(){
-  const code = newCode();
-  UI.pendingCode = code;
-  openSheet(`<h3>Din gendannelseskode</h3>
-    <p class="small">Den her kode er nøglen til dine data. Uden koden kan ingen – heller ikke dig – hente din backup.</p>
-    <div class="code">${code}</div>
-    <div class="card amber small"><p style="margin:0"><b>Gem koden et sikkert sted.</b> F.eks. i iPhones app <b>Adgangskoder</b> (Ny adgangskode → skriv "Mit budget"), i Noter med lås, eller skriv den ned på papir.</p></div>
-    <button class="btn soft" data-act="code-copy-pending">Kopiér koden</button>
-    <label class="row mt small" style="cursor:pointer"><input type="checkbox" id="codeOk" style="width:22px;height:22px;-webkit-appearance:checkbox;appearance:auto"> Jeg har gemt koden</label>
-    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="cloud-enable">Slå til</button></div>`);
+  openSheet(`<h3>Opret login til din backup</h3>
+    <p class="small muted">Dine tal bliver låst med din adgangskode her på telefonen, før de gemmes. Kun du kan læse dem – heller ikke den, der driver appen.</p>
+    <form onsubmit="return false">
+    <label class="f">Din e-mail</label><input id="lgE" type="email" autocomplete="username" inputmode="email" placeholder="navn@mail.dk" value="${esc(UI.lastEmail || '')}">
+    <label class="f">Vælg en adgangskode (mindst 8 tegn)</label><input id="lgP" type="password" autocomplete="new-password">
+    <label class="f">Gentag adgangskoden</label><input id="lgP2" type="password" autocomplete="new-password">
+    </form>
+    <label class="row mt small" style="cursor:pointer"><input type="checkbox" id="lgMail" checked style="width:22px;height:22px;-webkit-appearance:checkbox;appearance:auto"> Send mig en mail med mit login (anbefales)</label>
+    <div class="card amber small"><p style="margin:0">Glemmer du adgangskoden, kan ingen hente dine data – derfor mailen. Lad også iPhone gemme adgangskoden, når den spørger.</p></div>
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="cloud-enable">Opret</button></div>`);
+  $('#lgE').focus();
+}
+function sendLoginMail(email, pw){
+  const body = `Mit budget – mit login\n\nAdresse: ${location.origin}\nE-mail: ${email}\nAdgangskode: ${pw}\n\nFår du ny telefon: Åbn adressen i Safari, vælg "Føj til hjemmeskærm", tryk "Log ind" og skriv e-mail og adgangskode.\n\nGem denne mail.`;
+  location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Mit budget – mit login (gem denne mail)')}&body=${encodeURIComponent(body)}`;
 }
 async function cloudEnable(){
-  if (!$('#codeOk').checked){ toast('Sæt flueben, når du har gemt koden.'); return; }
-  S.backup.cloud = {code: UI.pendingCode, lastSync: 0, error: null};
+  const email = normEmail($('#lgE').value), pw = $('#lgP').value, pw2 = $('#lgP2').value, mail = $('#lgMail').checked;
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ toast('Skriv en gyldig e-mail.'); return; }
+  if (pw.length < 8){ toast('Adgangskoden skal være mindst 8 tegn.'); return; }
+  if (pw !== pw2){ toast('De to adgangskoder er ikke ens.'); return; }
+  toast('Opretter …');
+  try {
+    const k = await deriveLogin(email, pw);
+    const r = await fetch('api/backup/' + k.id, {cache: 'no-store'});
+    if (r.ok){ UI.pendingLogin = {email, pw, mail, blob: await r.text()};
+      openSheet(`<h3>Du har allerede en backup</h3><p class="small">Der findes allerede data med dette login. Vil du hente dem, eller erstatte dem med det, der er på telefonen nu?</p>
+        <div class="btns"><button class="btn" data-act="login-load">Hent mine data</button></div><div class="btns"><button class="btn ghost" data-act="login-overwrite">Erstat med telefonens data</button></div>`, true);
+      return; }
+    if (r.status !== 404) throw new Error('svc');
+  } catch (e) { toast('Backup-tjenesten svarer ikke lige nu. Prøv igen senere.'); return; }
+  await finishLogin(email, pw, mail);
+}
+async function finishLogin(email, pw, mail){
+  S.backup.cloud = {email, pw, lastSync: 0, error: null};
   save(true); closeSheet(); render();
-  toast('Gemmer første backup …');
   const ok = await cloudPush();
   toast(ok ? 'Automatisk backup er slået til. 🌿' : (S.backup.cloud?.error || 'Det lykkedes ikke.'));
+  if (ok && mail) setTimeout(() => sendLoginMail(email, pw), 400);
+}
+async function loadFromBlob(keys, blob, cloud){
+  const data = await decryptBlob(keys.key, blob);
+  S = migrate(data);
+  S.backup.cloud = {...cloud, lastSync: Date.now(), error: null};
+  save(true); closeSheet(); UI.edit = false; UI.screen = S.setupDone ? 'main' : 'wizard'; UI.tab = 'hjem'; render();
+  toast('Dine data er hentet. Velkommen tilbage. 🌿');
+  checkRollover();
 }
 function openRestore(){
-  openSheet(`<h3>Hent dine data</h3>
-    <p class="small muted">Skriv din gendannelseskode. Dine data bliver hentet og låst op her på telefonen.</p>
-    <input id="rcCode" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace;letter-spacing:.04em">
-    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="restore-go">Hent</button></div>
-    <p class="tiny muted">Det, der ligger på denne telefon nu, bliver erstattet.</p>`);
+  openSheet(`<h3>Log ind</h3>
+    <p class="small muted">Skriv den e-mail og adgangskode, du brugte, da du slog backup til. Dine data bliver hentet og låst op her på telefonen.</p>
+    <form onsubmit="return false">
+    <label class="f">E-mail</label><input id="liE" type="email" autocomplete="username" inputmode="email">
+    <label class="f">Adgangskode</label><input id="liP" type="password" autocomplete="current-password">
+    </form>
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="restore-go">Log ind</button></div>
+    <p class="tiny muted">Det, der ligger på denne telefon nu, bliver erstattet. Har du glemt adgangskoden, så søg efter "Mit budget" i din mail.</p>
+    <button class="btn link small" data-act="restore-code-open">Har du en gammel gendannelseskode?</button>`);
+  $('#liE').focus();
 }
 async function restoreGo(){
+  const email = normEmail($('#liE').value), pw = $('#liP').value;
+  if (!email || !pw){ toast('Skriv e-mail og adgangskode.'); return; }
+  toast('Logger ind …');
+  try {
+    const k = await deriveLogin(email, pw);
+    const r = await fetch('api/backup/' + k.id, {cache: 'no-store'});
+    if (r.status === 404){ toast('Forkert e-mail eller adgangskode – eller der er ingen backup endnu.'); return; }
+    if (!r.ok) throw new Error();
+    await loadFromBlob(k, await r.text(), {email, pw});
+  } catch (e) { toast('Det lykkedes ikke at logge ind. Tjek e-mail, adgangskode og forbindelse.'); }
+}
+function openRestoreCode(){
+  openSheet(`<h3>Hent med gendannelseskode</h3>
+    <input id="rcCode" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" autocapitalize="characters" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace;letter-spacing:.04em">
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="restore-code-go">Hent</button></div>`);
+}
+async function restoreCodeGo(){
   const code = $('#rcCode').value;
   if (normCode(code).length < 20){ toast('Koden ser ikke helt rigtig ud. Den har 20 tegn.'); return; }
-  toast('Henter …');
   try {
     const k = await deriveKeys(code);
     const r = await fetch('api/backup/' + k.id, {cache: 'no-store'});
     if (r.status === 404){ toast('Der findes ingen backup med den kode.'); return; }
     if (!r.ok) throw new Error();
-    const data = await decryptBlob(k.key, await r.text());
-    S = migrate(data);
-    S.backup.cloud = {code: normCode(code).replace(/(.{5})(?=.)/g, '$1-'), lastSync: Date.now(), error: null};
-    save(true); closeSheet(); UI.edit = false; UI.screen = S.setupDone ? 'main' : 'wizard'; UI.tab = 'hjem'; render();
-    toast('Dine data er hentet. Velkommen tilbage. 🌿');
-    checkRollover();
-  } catch (e) { toast('Det lykkedes ikke at hente dine data. Tjek koden og din forbindelse.'); }
+    await loadFromBlob(k, await r.text(), {code: normCode(code).replace(/(.{5})(?=.)/g, '$1-')});
+  } catch (e) { toast('Det lykkedes ikke at hente dine data.'); }
+}
+function openChangePw(){
+  openSheet(`<h3>Skift adgangskode</h3>
+    <form onsubmit="return false"><input type="email" autocomplete="username" value="${esc(S.backup.cloud.email)}" hidden>
+    <label class="f">Ny adgangskode (mindst 8 tegn)</label><input id="cpP" type="password" autocomplete="new-password">
+    <label class="f">Gentag</label><input id="cpP2" type="password" autocomplete="new-password"></form>
+    <label class="row mt small"><input type="checkbox" id="cpMail" checked style="width:22px;height:22px;-webkit-appearance:checkbox;appearance:auto"> Send mig en mail med det nye login</label>
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="pw-save">Gem</button></div>`);
+}
+async function changePw(){
+  const c = S.backup.cloud, pw = $('#cpP').value, mail = $('#cpMail').checked;
+  if (pw.length < 8){ toast('Adgangskoden skal være mindst 8 tegn.'); return; }
+  if (pw !== $('#cpP2').value){ toast('De to adgangskoder er ikke ens.'); return; }
+  const old = await cloudKeys(c), oldC = {...c};
+  c.pw = pw; delete c.code; c.email = c.email || UI.lastEmail;
+  const ok = await cloudPush();
+  if (!ok){ Object.assign(c, oldC); save(true); toast('Det lykkedes ikke. Din gamle adgangskode virker stadig.'); return; }
+  try { await fetch('api/backup/' + old.id, {method: 'DELETE', headers: {'x-write-token': old.token}}); } catch (e) {}
+  closeSheet(); rerenderKeep(); toast('Adgangskoden er skiftet.');
+  if (mail) setTimeout(() => sendLoginMail(c.email, pw), 400);
 }
 async function fileSave(){
   const name = `mit-budget-backup-${iso(new Date())}.json`;
@@ -1816,7 +1893,12 @@ const ACT = {
   'cloud-setup': cloudSetup,
   'cloud-enable': cloudEnable,
   'cloud-now': async () => { toast('Gemmer …'); const ok = await cloudPush(); toast(ok ? 'Backup gemt.' : (S.backup.cloud?.error || 'Det lykkedes ikke.')); },
-  'cloud-off': () => askConfirm('Slå automatisk backup fra? Din kode virker stadig til den backup, der allerede er gemt.', 'Slå fra', () => { S.backup.cloud = null; UI.showCode = false; save(true); rerenderKeep(); }),
+  'cloud-off': () => askConfirm('Log ud og slå backup fra? Dine tal bliver på telefonen, og backuppen ligger stadig gemt – du kan logge ind igen.', 'Log ud', () => { S.backup.cloud = null; save(true); rerenderKeep(); }),
+  'login-mail': () => sendLoginMail(S.backup.cloud.email, S.backup.cloud.pw),
+  'pw-open': openChangePw, 'pw-save': changePw,
+  'login-load': async () => { const L = UI.pendingLogin; try { await loadFromBlob(await deriveLogin(L.email, L.pw), L.blob, {email: L.email, pw: L.pw}); } catch (e) { toast('Kunne ikke åbne backuppen.'); } },
+  'login-overwrite': () => askConfirm('Erstatte backuppen med det, der er på telefonen nu? Den gamle backup bliver overskrevet.', 'Erstat', () => { const L = UI.pendingLogin; finishLogin(L.email, L.pw, L.mail); }),
+  'restore-code-open': openRestoreCode, 'restore-code-go': restoreCodeGo,
   'code-toggle': () => { UI.showCode = !UI.showCode; rerenderKeep(); },
   'code-copy': () => copyText(S.backup.cloud.code),
   'code-copy-pending': () => copyText(UI.pendingCode),
