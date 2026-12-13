@@ -208,6 +208,13 @@ const FREQ = {
   y: {label: 'om året', short: '/år', f: 1/12},
 };
 const monthly = it => (it.amount || 0) * FREQ[it.freq || 'm'].f;
+const MONTHS = ['januar','februar','marts','april','maj','juni','juli','august','september','oktober','november','december'];
+function dueMonths(it){
+  const m = it.mStart || 1, f = it.freq || 'm';
+  const step = {m: 1, q: 3, h: 6, y: 12}[f];
+  const out = []; for (let k = 0; k < 12; k += step) out.push(((m - 1 + k) % 12) + 1);
+  return f === 'm' ? [1,2,3,4,5,6,7,8,9,10,11,12] : out;
+}
 
 /* ---------- konti ---------- */
 const ACCOUNTS = [
@@ -238,8 +245,19 @@ const ACC = Object.fromEntries(ACCOUNTS.map(a => [a.id, a]));
 // kind: 'fixed' = regning der trækkes automatisk, 'var' = noget man køber løbende (bliver til en knap)
 const T = (g, id, name, amount, freq, acc, kind, on, info, extra = {}) => ({g, id, name, amount, freq, acc, kind, on, info, ...extra});
 const TEMPLATE = [
-  T('bolig','husleje','Husleje',6500,'m','regninger','fixed',true,'Det du betaler til udlejer hver måned. Står i lejekontrakten.'),
-  T('bolig','varme','Varme og vand (a conto)',750,'m','regninger','fixed',true,'Kun hvis det ikke allerede er med i huslejen. Det afregnes én gang om året, så der kan komme en efterregning.'),
+  T('bolig','husleje','Husleje',6500,'m','regninger','fixed',true,'Det du betaler til udlejer hver måned. Står i lejekontrakten.', {cond:'leje'}),
+  T('bolig','boligafgift','Boligafgift',4500,'m','regninger','fixed',true,'Det du betaler til andelsforeningen hver måned.', {cond:'andel'}),
+  T('bolig','andelslaan','Andelsboliglån',2500,'m','regninger','fixed',false,'Ydelsen på lånet, du købte andelen for.', {cond:'andel'}),
+  T('bolig','laan','Boliglån (ydelse)',18000,'q','regninger','fixed',true,'Ydelsen på realkreditlån og evt. banklån. Står på opkrævningen – typisk hvert kvartal.', {cond:'hus', mStart:3}),
+  T('bolig','ejendomsskat','Ejendomsskat og grundskyld',6000,'h','regninger','fixed',true,'Opkræves af kommunen, typisk i januar og juli. Står på din ejendomsskattebillet.', {cond:'hus', mStart:1}),
+  T('bolig','vand','Vand og spildevand',4000,'y','regninger','fixed',true,'Opkræves af forsyningsselskabet – ofte én gang om året plus a conto.', {cond:'hus', mStart:4}),
+  T('bolig','renovation','Renovation (affald)',3000,'y','regninger','fixed',true,'Opkræves ofte sammen med ejendomsskatten.', {cond:'hus', mStart:1}),
+  T('bolig','husvarme','Varme (fjernvarme, gas eller olie)',1200,'m','regninger','fixed',false,'Har du varmepumpe, ligger varmen i el-regningen.', {cond:'hus'}),
+  T('bolig','husforsikring','Husforsikring',700,'m','regninger','fixed',true,'Dækker selve huset ved brand, storm, vandskade m.m.', {cond:'hus'}),
+  T('bolig','grundejer','Grundejerforening',2300,'y','regninger','fixed',false,'Fællesudgifter til veje, grønne områder m.m.', {cond:'hus', mStart:9}),
+  T('bolig','varmeservice','Serviceaftale (varmepumpe, fyr)',4000,'y','regninger','fixed',true,'Årligt eftersyn af varmepumpe, gasfyr eller lignende.', {cond:'hus', mStart:3}),
+  T('bolig','vinduespudser','Vinduespudser',150,'m','regninger','fixed',false,'', {cond:'hus'}),
+  T('bolig','varme','Varme og vand (a conto)',750,'m','regninger','fixed',true,'Kun hvis det ikke allerede er med i huslejen. Det afregnes én gang om året, så der kan komme en efterregning.', {cond:'notHus'}),
   T('bolig','el','El',350,'m','regninger','fixed',true,'Typisk betalt hver måned eller hvert kvartal.'),
   T('bolig','indbo','Indboforsikring',1400,'y','regninger','fixed',true,'Dækker dine ting ved tyveri, brand og vandskade. Næsten et must.'),
   T('bolig','ulykke','Ulykkesforsikring',1200,'y','regninger','fixed',false,'Giver erstatning ved varigt mén efter en ulykke i fritiden.'),
@@ -256,6 +274,7 @@ const TEMPLATE = [
   T('abonnement','spotify','Spotify eller anden musik',119,'m','regninger','fixed',false,''),
   T('abonnement','icloud','iCloud / lagerplads',29,'m','regninger','fixed',false,''),
   T('abonnement','fitness','Fitness',249,'m','regninger','fixed',false,''),
+  T('andet','loensikring','Lønsikring',1500,'q','regninger','fixed',false,'Supplerer dagpengene, hvis du mister jobbet. Betales typisk kvartalsvis.', {mStart:1}),
   T('andet','sygeforsikring','Sygeforsikring (f.eks. "danmark")',120,'m','regninger','fixed',false,'Giver tilskud til tandlæge, fysioterapi, briller m.m.'),
   T('andet','afbetaling','Afbetaling (telefon, møbler o.l.)',0,'m','regninger','fixed',false,'Køb på afbetaling og "køb nu – betal senere" skal med her, ellers forsvinder pengene uden at man opdager det.'),
   T('andet','sulan','Tilbagebetaling af SU-lån',0,'m','regninger','fixed',false,'Tilbagebetalingen starter typisk et stykke tid efter endt uddannelse. Du får besked fra Udbetaling Danmark.'),
@@ -277,24 +296,27 @@ const TEMPLATE = [
   T('tantfjas','oplevelser','Biograf og oplevelser',300,'m','tantfjas','var',true,'', {ic:'🎬'}),
   T('tantfjas','smaating','Småting og impulskøb',300,'m','tantfjas','var',true,'Det lille, man lige snupper. Godt at have en knap til.', {ic:'🛍️'}),
   T('gaver','gaver','Gaver og jul',3000,'y','gaver','var',true,'Fødselsdage, jul og værtindegaver. 3.000 kr. om året er 250 kr. om måneden.', {ic:'🎁'}),
-  T('bil','billaan','Billån eller leasing',2000,'m','bil','fixed',true,'', {cond:'car'}),
+  T('bil','billaan','Billån eller leasing',2000,'m','bil','fixed',false,'Kun hvis du har lån eller leasing på bilen.', {cond:'car'}),
   T('bil','bilforsikring','Bilforsikring',6000,'y','bil','fixed',true,'', {cond:'car'}),
   T('bil','ejerafgift','Grøn ejerafgift',1200,'y','bil','fixed',true,'', {cond:'car'}),
   T('bil','braendstof','Brændstof eller opladning',800,'m','bil','var',true,'', {ic:'⛽', cond:'car'}),
   T('bil','service','Service og dæk',4000,'y','bil','var',true,'', {ic:'🔧', cond:'car'}),
+  T('bil','bilvaerdi','Værditab og større reparationer (opsparing)',1000,'m','bil','fixed',true,'Penge til næste bil og store regninger på værkstedet. De bliver stående på bilkontoen.', {cond:'car'}),
   T('boern','institution','Institution / SFO',2000,'m','boern','fixed',true,'Tjek om du kan få friplads- eller søskendetilskud hos kommunen.', {cond:'kids'}),
   T('boern','fritid','Fritidsaktiviteter',300,'m','boern','fixed',true,'', {cond:'kids'}),
   T('boern','lommepenge','Lommepenge',200,'m','boern','fixed',true,'', {cond:'kids'}),
   T('boern','boernandet','Andet til børnene',300,'m','boern','var',true,'Fødselsdage, udflugter, skoleting.', {ic:'🎈', cond:'kids'}),
 ];
 const FAVORITES = ['mad','toej','toej_a2','braendstof'];
-const REMEMBER = ['sygeforsikring','afbetaling','netflix','viaplay','max','disney','tv2play','spotify','icloud','fitness','frisor','negle','tandlaege','briller','gaver','indbo','fagforening','akasse','sulan'];
+const REMEMBER = ['billaan','grundejer','husvarme','vinduespudser','loensikring','sygeforsikring','afbetaling','netflix','viaplay','max','disney','tv2play','spotify','icloud','fitness','frisor','negle','tandlaege','briller','gaver','indbo','fagforening','akasse','sulan'];
 
 const INCOME_TEMPLATE = [
   {id:'loen', name:'Løn efter skat', amount:0, freq:'m', on:true, info:'Det beløb, der faktisk lander på din konto. Står nederst på lønsedlen som "til udbetaling".'},
   {id:'boerneydelse', name:'Børne- og ungeydelse', amount:0, freq:'q', on:true, cond:'kids', info:'Udbetales hvert kvartal. Du kan se beløbet på borger.dk.'},
   {id:'boernetilskud', name:'Børnetilskud til enlige', amount:0, freq:'q', on:true, cond:'singleKids', info:'Ordinært og ekstra børnetilskud til enlige forsørgere. Se beløbet på borger.dk.'},
   {id:'bidrag', name:'Børnebidrag', amount:0, freq:'m', on:false, cond:'kids', info:'Hvis den anden forælder betaler bidrag til dig.'},
+  {id:'bonus', name:'Bonus eller provision', amount:0, freq:'m', on:false, info:'Sæt kun et forsigtigt beløb ind – det, du er helt sikker på at få. Resten er en bonus.'},
+  {id:'solceller', name:'Solceller (salg af strøm)', amount:0, freq:'y', on:false, cond:'hus', info:'Det du får for strøm, du sælger til nettet.'},
   {id:'andet', name:'Anden fast indtægt', amount:0, freq:'m', on:false, info:'F.eks. boligstøtte eller et fast bijob.'},
 ];
 
@@ -308,13 +330,13 @@ const PAGES = {
   bil: {title:'Bil', lead:'Det koster mere at have bil, end man tror. Få det hele med.', groups:[['bil','Bil']]},
   boern: {title:'Børn', lead:'Det, børnene koster. Beløbene er forslag – ret dem til jeres hverdag.', groups:[['boern','Børn']]},
 };
-const STEP_NAMES = {velkommen:'Velkommen', hurtig:'Hurtig start', husstand:'Husstand', indtaegter:'Indtægter', konti:'Konti', regninger:'Regninger', hverdag:'Hverdag', tantfjas:'Fornøjelser', bil:'Bil', boern:'Børn', husket:'Har du husket?', droemme:'Drømme', overblik:'Overblik', bank:'Banken'};
+const STEP_NAMES = {velkommen:'Velkommen', hurtig:'Hurtig start', tjek:'Tjek forslag', husstand:'Husstand', indtaegter:'Indtægter', konti:'Konti', regninger:'Regninger', hverdag:'Hverdag', tantfjas:'Fornøjelser', bil:'Bil', boern:'Børn', husket:'Har du husket?', droemme:'Drømme', overblik:'Overblik', bank:'Banken'};
 
 /* ---------- state ---------- */
 function defaultState(){
   return {
     v: DATA_VERSION, created: Date.now(), setupDone: false, step: 0, name: '',
-    household: {adults: 1, kids: [], car: false, pet: false},
+    household: {adults: 1, kids: [], car: false, pet: false, housing: 'leje'},
     payday: {mode: 'last', day: 1},
     income: INCOME_TEMPLATE.map(x => ({...x})),
     enabled: {bil: false, boern: false, pleje: false, gaver: false},
@@ -323,7 +345,7 @@ function defaultState(){
     dreams: [{id:'buffer', name:'Buffer', emoji:'🛟', target:15000, monthly:500, saved:0, isBuffer:true}],
     entries: [], carry: {}, history: {}, lastPeriod: null, checklist: {}, balanced: 0,
     backup: {lastFile: 0, cloud: null},
-    invest: {on: false, monthly: 500, name: 'Aktiesparekonto'},
+    invest: {on: false, list: [{id: 'inv1', name: 'Aktiesparekonto', monthly: 500}]},
   };
 }
 function load(){
@@ -341,9 +363,13 @@ function migrate(d){
   s.enabled = {...base.enabled, ...(d.enabled || {})};
   s.backup = {...base.backup, ...(d.backup || {})};
   s.invest = {...base.invest, ...(d.invest || {})};
+  if (!Array.isArray(s.invest.list)) s.invest.list = [{id: 'inv1', name: (d.invest && d.invest.name) || 'Aktiesparekonto', monthly: (d.invest && d.invest.monthly) || 500}];
+  const haveInc = new Set((s.income || []).map(i => i.id));
+  INCOME_TEMPLATE.forEach(t => { if (!haveInc.has(t.id)) s.income.push({...t, on: false}); });
   // nye skabelonposter i fremtidige versioner tilføjes uden at røre eksisterende
   const have = new Set((s.items || []).map(i => i.id));
   TEMPLATE.forEach(t => { if (!have.has(t.id)) s.items.push({...t, on: false}); });
+  s.items.forEach(i => { const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.cond = t.cond; if (i.mStart === undefined && t.mStart) i.mStart = t.mStart; } });
   s.items.forEach(i => {
     if (i.person && i.name === 'Tøj og sko'){ if (i.person === 'a1' || i.person === 'a2'){ i.name = 'Lommepenge'; i.ic = '👛'; } else i.name = 'Forbrug'; }
   });
@@ -392,6 +418,8 @@ function condOk(c){
   if (c === 'kids') return h.kids.length > 0;
   if (c === 'singleKids') return h.adults === 1 && h.kids.length > 0;
   if (c === 'two') return h.adults === 2;
+  if (c === 'leje' || c === 'andel' || c === 'hus') return (h.housing || 'leje') === c;
+  if (c === 'notHus') return (h.housing || 'leje') !== 'hus';
   if (c.startsWith('kid:')) return h.kids.some(k => k.id === c.slice(4));
   return true;
 }
@@ -411,6 +439,7 @@ function monthsUntil(ym){
   return Math.max(1, (y * 12 + (m - 1)) - (n.getFullYear() * 12 + n.getMonth()));
 }
 function dreamMonthly(d){
+  if (d.fixed) return d.monthly || 0;
   if ((d.saved || 0) >= (d.target || 0)) return 0;
   if (d.isBuffer) return d.monthly || 0;
   return Math.ceil(((d.target || 0) - (d.saved || 0)) / monthsUntil(d.date));
@@ -421,7 +450,7 @@ function totals(){
   activeItems().forEach(it => { per[accOf(it)] += monthly(it); });
   per.buffer = dreamMonthly(buffer() || {});
   per.droemme = realDreams().reduce((s, d) => s + dreamMonthly(d), 0);
-  per.invest = S.invest && S.invest.on ? (S.invest.monthly || 0) : 0;
+  per.invest = S.invest && S.invest.on ? S.invest.list.reduce((a, x) => a + (x.monthly || 0), 0) : 0;
   const out = Object.values(per).reduce((a, b) => a + b, 0);
   return {inc, per, out, rest: inc - out};
 }
@@ -487,7 +516,7 @@ function steps(){
   if (h.car) s.push('bil');
   if (h.kids.length) s.push('boern');
   s.push('husket','droemme','overblik','bank');
-  if (S.quick && !UI.edit) return ['velkommen','hurtig','droemme','overblik','bank'];
+  if (S.quick && !UI.edit) return ['velkommen','hurtig','tjek','droemme','overblik','bank'];
   return UI.edit ? s.filter(x => x !== 'velkommen') : s;
 }
 function curStep(){
@@ -499,7 +528,7 @@ function curStep(){
 function viewWizard(){
   const st = steps(), name = curStep(), i = S.step;
   const body = ({velkommen: wWelcome, husstand: wHousehold, indtaegter: wIncome, konti: wAccounts,
-    husket: wRemember, hurtig: wQuick, droemme: wDreams, overblik: wOverview, bank: wBank})[name] || (() => wItems(name));
+    husket: wRemember, hurtig: wQuick, tjek: wCheck, droemme: wDreams, overblik: wOverview, bank: wBank})[name] || (() => wItems(name));
   const top = UI.edit
     ? `<div class="between" style="margin-bottom:8px"><b>Rediger budget</b><button class="btn small soft" data-act="edit-done">Gem og luk</button></div>
        <div class="stepchips">${st.map((s, k) => `<button class="${k === i ? 'on' : ''}" data-act="goto-step" data-i="${k}">${STEP_NAMES[s]}</button>`).join('')}</div>`
@@ -558,6 +587,8 @@ function wHousehold(){
     <label class="f" style="margin-top:0">Voksne</label>
     ${seg('household.adults', h.adults, [[1, 'Kun mig'], [2, 'To voksne']])}
     ${h.adults === 2 ? `<label class="f">Hvad hedder den anden voksne?</label><input data-in="partner" value="${esc(h.partnerName || '')}" placeholder="Navn"><p class="tiny muted" style="margin:8px 0 0">I testversionen laver I ét fælles budget.</p>` : ''}
+    <label class="f">Hvordan bor du?</label>
+    ${seg('household.housing', h.housing || 'leje', [['leje', 'Leje'], ['andel', 'Andel'], ['hus', 'Ejer/hus']])}
     <label class="f">Har du bil?</label>
     ${seg('household.car', h.car, [[false, 'Nej'], [true, 'Ja']])}
     <label class="f">Har du kæledyr?</label>
@@ -600,12 +631,18 @@ function wQuick(){
     ${h.kids.length ? `<label class="f">Børne- og ungeydelse pr. kvartal (valgfrit)</label><input data-in="inc-amt" data-id="boerneydelse" inputmode="decimal" value="${(S.income.find(i => i.id === 'boerneydelse') || {}).amount || ''}" placeholder="Se beløbet på borger.dk">
     ${h.adults === 1 ? `<label class="f">Børnetilskud som enlig pr. kvartal (valgfrit)</label><input data-in="inc-amt" data-id="boernetilskud" inputmode="decimal" value="${(S.income.find(i => i.id === 'boernetilskud') || {}).amount || ''}" placeholder="Se beløbet på borger.dk">` : ''}` : ''}
   </div>
-  <h2>3. Husleje</h2>
+  <h2>3. Din bolig</h2>
   <div class="card">
-    <input data-in="item-amt" data-id="husleje" inputmode="decimal" value="${husleje.amount || ''}" placeholder="0 kr.">
-    <label class="f">Er varme og vand med i huslejen?</label>
-    ${seg('_varme', !varme.on, [[true, 'Ja'], [false, 'Nej, betales a conto']])}
-    ${varme.on ? `<label class="f">A conto varme og vand pr. måned</label><input data-in="item-amt" data-id="varme" inputmode="decimal" value="${varme.amount || ''}">` : ''}
+    ${seg('household.housing', h.housing || 'leje', [['leje', 'Leje'], ['andel', 'Andel'], ['hus', 'Ejer/hus']])}
+    ${(h.housing || 'leje') === 'leje' ? `<label class="f">Husleje pr. måned</label><input data-in="item-amt" data-id="husleje" inputmode="decimal" value="${husleje.amount || ''}" placeholder="0 kr.">` : ''}
+    ${h.housing === 'andel' ? `<label class="f">Boligafgift pr. måned</label><input data-in="item-amt" data-id="boligafgift" inputmode="decimal" value="${itemById('boligafgift').amount || ''}">` : ''}
+    ${h.housing === 'hus' ? `<label class="f">Ydelse på boliglån pr. kvartal</label><input data-in="item-amt" data-id="laan" inputmode="decimal" value="${itemById('laan').amount || ''}">
+      <label class="f">Ejendomsskat pr. halvår</label><input data-in="item-amt" data-id="ejendomsskat" inputmode="decimal" value="${itemById('ejendomsskat').amount || ''}">
+      <label class="f">El pr. måned (inkl. varmepumpe)</label><input data-in="item-amt" data-id="el" inputmode="decimal" value="${itemById('el').amount || ''}">
+      <p class="tiny muted" style="margin:6px 0 0">Vand, renovation, husforsikring og vedligehold udfyldes med typiske beløb. Ret dem under <b>Ret budgettet</b>.</p>` : `
+      <label class="f">Er varme og vand med i ${h.housing === 'andel' ? 'boligafgiften' : 'huslejen'}?</label>
+      ${seg('_varme', !varme.on, [[true, 'Ja'], [false, 'Nej, betales a conto']])}
+      ${varme.on ? `<label class="f">A conto varme og vand pr. måned</label><input data-in="item-amt" data-id="varme" inputmode="decimal" value="${varme.amount || ''}">` : ''}`}
   </div>
   <h2>4. Mad om måneden</h2>
   <div class="card">
@@ -613,7 +650,28 @@ function wQuick(){
     <p class="tiny muted" style="margin:6px 0 0">Forslaget passer til din husstand. Et realistisk tal er bedre end et flot tal.</p>
   </div>
   <h2>5. Har du bil?</h2>
-  <div class="card">${seg('household.car', h.car, [[false, 'Nej'], [true, 'Ja']])}</div>`;
+  <div class="card">${seg('household.car', h.car, [[false, 'Nej'], [true, 'Ja']])}
+    ${h.car ? `<label class="f">Har du lån eller leasing på bilen?</label>${seg('_billaan', itemById('billaan').on, [[false, 'Nej'], [true, 'Ja']])}
+    ${itemById('billaan').on ? `<label class="f">Ydelse pr. måned</label><input data-in="item-amt" data-id="billaan" inputmode="decimal" value="${itemById('billaan').amount || ''}">` : ''}` : ''}
+  </div>
+  <p class="small muted mt">På næste side kan du se og rette alt det, appen har foreslået.</p>`;
+}
+function wCheck(){
+  UI.chkOff = UI.chkOff || new Set();
+  const shown = it => condOk(it.cond) && (it.on || UI.chkOff.has(it.id));
+  const sections = [
+    ['Faste regninger', S.items.filter(it => it.kind === 'fixed' && shown(it) && accOf(it) !== 'bil' && accOf(it) !== 'boern')],
+    ['Bil', S.items.filter(it => shown(it) && it.acc === 'bil')],
+    ['Børn', S.items.filter(it => shown(it) && it.acc === 'boern' && !it.person)],
+    ['Det, du køber løbende', S.items.filter(it => it.kind === 'var' && shown(it) && it.acc !== 'bil' && it.acc !== 'boern')],
+  ].filter(x => x[1].length);
+  const maybe = REMEMBER.map(itemById).filter(it => it && !it.on && condOk(it.cond) && !UI.chkOff.has(it.id));
+  return `
+  <h1>Tjek forslagene</h1>
+  <p class="lead">Appen har udfyldt resten med typiske beløb. <b>Slå det fra, du ikke har</b>, og ret de beløb, der ikke passer. Ved du det ikke, så lad forslaget stå – det kan rettes senere under <b>Mere → Ret budgettet</b>.</p>
+  ${sections.map(([t, list]) => `<h2>${t}</h2><div class="card">${list.map(itemRow).join('')}</div>`).join('')}
+  ${maybe.length ? `<h2>Har du også …?</h2><div class="card">${maybe.map(itemRow).join('')}</div>` : ''}
+  <button class="btn soft mt" data-act="item-add" data-page="regninger">+ Tilføj noget, der mangler</button>`;
 }
 function grossEstimate(gross, pensionPct, kommunePct){
   // Groft skøn for en dansk lønmodtager (månedsbeløb). Ikke en skatteberegning.
@@ -697,6 +755,7 @@ function itemRow(it){
     <div class="grow"><div class="iname">${esc(itemFull(it))} ${it.info ? `<button class="q" data-act="info" data-t="${esc(it.info)}">?</button>` : ''}</div>
       <div class="isub" id="isub-${it.id}">${itemSub(it, a)}</div></div>
     <div class="amt"><input data-in="item-amt" data-id="${it.id}" inputmode="decimal" value="${it.amount || ''}" placeholder="0 kr.">${freqSelect('item-freq', it.id, it.freq)}</div>
+    ${it.on && it.kind === 'fixed' && it.freq !== 'm' ? `<div style="grid-column:2" class="row small"><span class="muted">Betales første gang i</span><select data-ch="item-mstart" data-id="${it.id}" style="width:auto;padding:6px 28px 6px 10px;font-size:15px">${MONTHS.map((n, k) => `<option value="${k + 1}" ${(it.mStart || 1) === k + 1 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${it.on && !it.custom && it.touched ? `<div style="grid-column:2"><button class="btn link tiny" style="padding:0;font-weight:500;color:var(--muted)" data-act="item-est" data-id="${it.id}">Ved ikke – brug et skøn</button></div>` : ''}
   </div>`;
 }
@@ -742,13 +801,17 @@ function wDreams(){
   <div class="card">
     <div class="item ${S.invest.on ? '' : 'off'}" style="grid-template-columns:auto 1fr">
       <label class="tog"><input type="checkbox" data-ch="invest-on" ${S.invest.on ? 'checked' : ''}><span></span></label>
-      <div><div class="iname">Fast beløb til investering <button class="q" data-act="info" data-t="Penge du sætter i f.eks. aktier hver måned. De skal kunne stå i mange år – derfor er de ikke en buffer. En aktiesparekonto er en enkel måde at starte på.">?</button></div><div class="isub">F.eks. en aktiesparekonto</div></div>
-      ${S.invest.on ? `<div class="amt" style="grid-column:2"><input data-in="invest" data-f="name" value="${esc(S.invest.name)}" placeholder="Navn"><input data-in="invest" data-f="monthly" inputmode="decimal" value="${S.invest.monthly || ''}" placeholder="kr./md"></div>` : ''}
+      <div><div class="iname">Fast beløb til investering <button class="q" data-act="info" data-t="Penge du sætter i f.eks. aktier hver måned. De skal kunne stå i mange år – derfor er de ikke en buffer. En aktiesparekonto er en enkel måde at starte på.">?</button></div><div class="isub">F.eks. aktiesparekonto, Nordnet eller en børneopsparing</div></div>
     </div>
+    ${S.invest.on ? S.invest.list.map(x => `<div class="row" style="margin-top:8px"><input class="grow" data-in="inv" data-id="${x.id}" data-f="name" value="${esc(x.name)}" placeholder="Navn, f.eks. Nordnet Conrad"><input style="width:110px" data-in="inv" data-id="${x.id}" data-f="monthly" inputmode="decimal" value="${x.monthly || ''}" placeholder="kr./md">${S.invest.list.length > 1 ? `<button class="q" data-act="inv-del" data-id="${x.id}" aria-label="Fjern">×</button>` : ''}</div>`).join('') + `<button class="btn link small" data-act="inv-add">+ Tilføj investering</button>` : ''}
     <p class="tiny muted" style="margin:8px 0 0">Tip: Byg bufferen op først, så du ikke skal sælge aktier, når en uventet regning kommer.</p>
   </div>
+  ${S.dreams.filter(d => d.fixed).map(d => `<h2>${d.emoji} ${esc(d.name)}</h2>
+  <div class="card"><p class="small">Huse koster penge at holde: tag, maling, hvidevarer, et nyt badeværelse en dag. Læg et fast beløb til side hver måned.</p>
+    <div class="row"><div class="grow"><label class="f">Pr. måned</label><input data-in="dream" data-id="${d.id}" data-f="monthly" inputmode="decimal" value="${d.monthly || ''}"></div>
+    <div class="grow"><label class="f">Sparet op nu</label><input data-in="dream" data-id="${d.id}" data-f="saved" inputmode="decimal" value="${d.saved || ''}" placeholder="0 kr."></div></div></div>`).join('')}
   <h2>✨ Dine drømme</h2>
-  ${realDreams().map(d => `
+  ${realDreams().filter(d => !d.fixed).map(d => `
     <div class="card">
       <div class="row"><select data-ch="dream-emoji" data-id="${d.id}" style="width:72px;font-size:22px;padding:6px 24px 6px 10px">${EMOJIS.map(e => `<option ${e === d.emoji ? 'selected' : ''}>${e}</option>`).join('')}</select>
       <input class="grow" data-in="dream" data-id="${d.id}" data-f="name" value="${esc(d.name)}" placeholder="F.eks. Rejse til Thailand"></div>
@@ -797,7 +860,7 @@ function bankPlan(){
     const its = activeItems().filter(it => accOf(it) === a.id);
     let what;
     if (a.id === 'buffer') what = 'Til det uventede';
-    else if (a.id === 'invest') what = (S.invest.name || 'Investering') + ' – penge, der skal stå længe';
+    else if (a.id === 'invest') what = S.invest.list.map(x => `${x.name || 'Investering'} (${kr(x.monthly)})`).join(', ');
     else if (a.id === 'droemme') what = realDreams().map(d => d.name || 'Drøm').join(', ') || 'Opsparing';
     else what = its.map(itemFull).slice(0, 6).join(', ') + (its.length > 6 ? ' m.m.' : '');
     const hasVar = its.some(i => i.kind === 'var');
@@ -810,7 +873,7 @@ function transferDay(){
 function checklist(){
   const out = [];
   bankPlan().forEach(p => {
-    if (p.a.id === 'invest'){ out.push({k: 'opret:invest', t: `Opret en investeringskonto, f.eks. en <b>${esc(S.invest.name || 'aktiesparekonto')}</b> i din bank eller hos en netbank`}); out.push({k: 'overf:invest', t: `Sæt en fast overførsel op: <b>${kr(p.amount)}</b> fra lønkontoen til investeringskontoen`}); return; }
+    if (p.a.id === 'invest'){ S.invest.list.forEach(x => { if (!(x.monthly > 0)) return; out.push({k: 'opret:inv:' + x.id, t: `Opret investeringskontoen <b>${esc(x.name || 'Investering')}</b> (f.eks. aktiesparekonto i banken eller hos en netbank)`}); out.push({k: 'overf:inv:' + x.id, t: `Sæt en fast overførsel op: <b>${kr(x.monthly)}</b> fra lønkontoen til ${esc(x.name || 'investeringskontoen')}`}); }); return; }
     out.push({k: 'opret:' + p.a.id, t: `Opret kontoen <b>"${p.a.name}"</b>${p.card ? ' og bestil et kort til den' : ''}`});
     out.push({k: 'overf:' + p.a.id, t: `Sæt en fast overførsel op: <b>${kr(p.amount)}</b> fra lønkontoen til ${p.a.name}`});
     if (p.fixed.length) out.push({k: 'flyt:' + p.a.id, t: `Flyt betalingerne til ${p.a.name} (Betalingsservice/faste betalinger): ${p.fixed.map(f => esc(f.name)).join(', ')}`});
@@ -833,7 +896,7 @@ function bankHtml(){
     <p><b>Kort:</b> Brug kortet til Hverdag i supermarkedet. Fornøjelser kan få sit eget kort – eller du kan koble MobilePay til den konto.</p>
     <p style="margin:0"><b>Drømme:</b> Én opsparingskonto i banken er nok. Appen holder styr på, hvor meget der hører til hver drøm.</p>
   </div>
-  ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på Regninger, så vær lidt forsigtig, indtil der står lidt ekstra. Kan du, så sæt et lille startbeløb ind.</p></div>` : ''}
+  ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på Regninger, så vær lidt forsigtig, indtil der står lidt ekstra. Kan du, så sæt et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
   <h2>Tjekliste <span class="pill ${done === cl.length ? 'ok' : ''}">${done} af ${cl.length}</span></h2>
   <div class="card">${cl.map(c => `<div class="chk ${S.checklist[c.k] ? 'done' : ''}" data-act="chk" data-k="${c.k}"><div class="box">${S.checklist[c.k] ? '✓' : ''}</div><div class="t small">${c.t}</div></div>`).join('')}</div>
   <p class="tiny muted">Du behøver ikke gøre det hele i dag. Appen husker, hvad du har krydset af.</p>`;
@@ -846,9 +909,9 @@ function wBank(){
 
 /* ======================= HOVEDSKÆRM ======================= */
 function viewMain(){
-  const v = ({hjem: vHome, overblik: vOverview, konto: vAccount, droemme: vDreams, historik: vHistory, mere: vMore, bank: vBankMain, juster: vAdjust, backup: vBackup, paamind: vReminder})[UI.tab] || vHome;
+  const v = ({hjem: vHome, overblik: vOverview, konto: vAccount, droemme: vDreams, historik: vHistory, mere: vMore, bank: vBankMain, juster: vAdjust, backup: vBackup, paamind: vReminder, aar: vYear})[UI.tab] || vHome;
   const tabs = [['hjem','🏡','Hjem'],['overblik','📊','Overblik'],['mere','⚙️','Mere']];
-  const mainTab = ['bank','juster','backup','paamind'].includes(UI.tab) ? 'mere' : (['droemme','historik','konto'].includes(UI.tab) ? 'overblik' : UI.tab);
+  const mainTab = ['bank','juster','backup','paamind','aar'].includes(UI.tab) ? 'mere' : (['droemme','historik','konto'].includes(UI.tab) ? 'overblik' : UI.tab);
   return `<div class="wrap">${v()}</div>
   <nav class="tabs"><div class="in">${tabs.map(([k, i, l]) => `<button class="${mainTab === k ? 'on' : ''}" data-act="tab" data-tab="${k}"><span class="ti">${i}</span>${l}</button>`).join('')}</div></nav>`;
 }
@@ -967,9 +1030,9 @@ function vOverview(){
   <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="income-open">+ Penge ind</button><button class="btn small soft" data-act="move-open">Flyt mellem konti</button><button class="btn small soft" data-act="recon-open">Tjek med banken</button></div>
   <h2>Drømme</h2>
   <div class="card" style="padding:6px 16px 10px">${dreams.map(dr => { const pct = dr.target ? Math.min(100, dr.saved / dr.target * 100) : 0;
-    return `<div class="srow" data-act="tab" data-tab="droemme"><div class="between"><span>${dr.emoji} <b>${esc(dr.name || 'Drøm')}</b></span><span class="small muted">${kr(dr.saved)} af ${kr(dr.target)}</span></div><div class="bar thin"><i style="width:${pct}%"></i></div></div>`; }).join('')}</div>
-  ${S.invest.on ? `<div class="card" style="padding:12px 16px"><div class="between"><span>📈 <b>${esc(S.invest.name || 'Investering')}</b></span><span class="small muted">${kr(S.invest.monthly)} om måneden</span></div></div>` : ''}
-  <p class="center"><button class="btn link" data-act="tab" data-tab="historik">Se al historik ›</button></p>`;
+    return `<div class="srow" data-act="tab" data-tab="droemme"><div class="between"><span>${dr.emoji} <b>${esc(dr.name || 'Drøm')}</b></span><span class="small muted">${dr.fixed ? kr(dr.saved) + ' sparet' : kr(dr.saved) + ' af ' + kr(dr.target)}</span></div><div class="bar thin"><i style="width:${pct}%"></i></div></div>`; }).join('')}</div>
+  ${S.invest.on ? `<div class="card" style="padding:6px 16px">${S.invest.list.filter(x => x.monthly > 0).map(x => `<div class="between" style="padding:8px 0"><span>📈 <b>${esc(x.name || 'Investering')}</b></span><span class="small muted">${kr(x.monthly)} om måneden</span></div>`).join('')}</div>` : ''}
+  <p class="center"><button class="btn link" data-act="tab" data-tab="historik">Se al historik ›</button><br><button class="btn link" data-act="edit-open">✏️ Ret budgettet</button></p>`;
 }
 function estBanner(){
   const loen = S.income.find(i => i.id === 'loen');
@@ -1068,6 +1131,8 @@ function vDreams(){
   <p class="lead">Hver gang du sparer lidt, kommer du tættere på.</p>
   ${S.balanced > 0 ? `<div class="card soft"><p class="small" style="margin:0">Du har klaret ${S.balanced} ${S.balanced === 1 ? 'periode' : 'perioder'} i balance. Det er godt gået.</p></div>` : ''}
   ${list.map(d => { const pct = d.target ? Math.min(100, d.saved / d.target * 100) : 0; const m = dreamMonthly(d);
+    if (d.fixed) return `<div class="card"><div class="jar"><div class="em">${d.emoji}</div><div class="grow"><b>${esc(d.name)}</b><div class="tiny muted" style="margin-top:4px">${kr(d.saved)} sparet op · ${kr(m)}/md</div></div></div>
+      <div class="btns"><button class="btn small soft" data-act="to-dream" data-id="${d.id}">Læg penge i</button><button class="btn small ghost" data-act="dream-edit" data-id="${d.id}">Ret</button></div></div>`;
     const when = m > 0 ? (() => { const n = Math.ceil((d.target - d.saved) / m); const dt = new Date(); dt.setMonth(dt.getMonth() + n); return `Nås ca. ${fmtMonth(dt)}`; })() : '';
     return `<div class="card">
       <div class="jar"><div class="em">${d.emoji}</div><div class="grow"><div class="between"><b>${esc(d.name || 'Drøm')}</b><span class="small muted">${Math.round(pct)}%</span></div>
@@ -1111,6 +1176,7 @@ function vMore(){
     <div class="li" data-act="edit-open"><div class="ic">✏️</div><div class="grow">Ret budgettet<div class="tiny muted">Indtægter, poster, konti og drømme</div></div>›</div>
     <div class="li" data-act="recon-open"><div class="ic">🔎</div><div class="grow">Tjek med banken<div class="tiny muted">${S.lastRecon ? 'Senest ' + fmtDate(new Date(S.lastRecon)) : 'Sammenlign med saldoen i banken'}</div></div>›</div>
     <div class="li" data-act="tab" data-tab="paamind"><div class="ic">🔔</div><div class="grow">Daglig påmindelse<div class="tiny muted">Sådan sætter du den op på iPhone</div></div>›</div>
+    <div class="li" data-act="tab" data-tab="aar"><div class="ic">📅</div><div class="grow">Årsoverblik<div class="tiny muted">Hvornår kommer de store regninger?</div></div>›</div>
     <div class="li" data-act="tab" data-tab="juster"><div class="ic">🎯</div><div class="grow">Justér efter virkeligheden<div class="tiny muted">Sammenlign budget med det, du faktisk brugte</div></div>›</div>
     <div class="li" data-act="tab" data-tab="backup"><div class="ic">☁️</div><div class="grow">Backup og ny telefon<div class="tiny muted">${c ? 'Automatisk backup er slået til' : 'Ingen automatisk backup'}</div></div>›</div>
   </div>
@@ -1227,6 +1293,48 @@ function saveCash(){
   S.entries.push(e); save(); closeSheet(); rerenderKeep();
   const st = accStatus(a);
   toast(st.left >= 0 ? `${ACC[a].name}: ${kr(st.left)} tilbage.` : `Du er ${kr(-st.left)} over på ${ACC[a].name.toLowerCase()}.`, {label: 'Fortryd', fn: () => removeEntry(e.id)});
+}
+function yearPlan(acc){
+  const items = activeItems().filter(it => it.kind === 'fixed' && accOf(it) === acc);
+  const transfer = totals().per[acc] || 0;
+  const now = new Date(), first = now.getMonth() + 1;
+  const start = (S.billStart || {})[acc] || 0;
+  let bal = start, min = Infinity, minMonth = first, run = 0, runMin = Infinity;
+  const rows = [];
+  for (let k = 0; k < 12; k++){
+    const mo = ((first - 1 + k) % 12) + 1;
+    const due = items.filter(it => dueMonths(it).includes(mo));
+    const pay = due.reduce((a, it) => a + (it.amount || 0), 0);
+    bal += transfer - pay; run += transfer - pay;
+    if (bal < min){ min = bal; minMonth = mo; }
+    runMin = Math.min(runMin, run);
+    rows.push({mo, pay, bal, big: due.filter(it => it.freq !== 'm')});
+  }
+  return {rows, transfer, start, min, minMonth, need: Math.max(0, Math.ceil(-runMin / 100) * 100)};
+}
+function vYear(){
+  const accs = ACCOUNTS.filter(a => accEnabled(a.id) && activeItems().some(it => it.kind === 'fixed' && it.freq !== 'm' && accOf(it) === a.id));
+  const acc = accs.find(a => a.id === UI.yearAcc) ? UI.yearAcc : (accs[0] ? accs[0].id : 'regninger');
+  const y = yearPlan(acc), maxPay = Math.max(1, ...y.rows.map(r => r.pay));
+  return `${back()}
+  <h1>Årsoverblik</h1>
+  <p class="lead">Nogle måneder kommer de store regninger. Her kan du se, hvordan kontoen klarer det, når du overfører det samme beløb hver måned.</p>
+  ${accs.length > 1 ? `<div class="seg" style="margin-bottom:10px">${accs.map(a => `<button class="${a.id === acc ? 'on' : ''}" data-act="year-acc" data-id="${a.id}">${a.icon} ${a.name}</button>`).join('')}</div>` : ''}
+  <div class="card">
+    <div class="between"><span class="small muted">Fast overførsel hver måned</span><b>${kr(y.transfer)}</b></div>
+    <label class="f">Står der allerede penge på ${ACC[acc].name}? (valgfrit)</label>
+    <input data-in="billstart" data-id="${acc}" inputmode="decimal" value="${y.start || ''}" placeholder="0 kr.">
+    <div class="card ${y.min < 0 ? 'warm' : 'soft'}" style="margin:12px 0 0">
+      ${y.min < 0 ? `<p class="small" style="margin:0"><b>Kontoen går i minus i ${MONTHS[y.minMonth - 1]}</b> (${kr(y.min)}). Sæt <b>${kr(y.need - y.start > 0 ? y.need - y.start : 0)}</b> ekstra ind som startbeløb, så klarer den hele året.</p>`
+        : `<p class="small" style="margin:0"><b>Kontoen klarer hele året.</b> Laveste saldo er ${kr(y.min)} i ${MONTHS[y.minMonth - 1]}.</p>`}
+    </div>
+  </div>
+  <div class="card">${y.rows.map(r => `<div style="padding:8px 0;border-top:1px solid var(--line)">
+      <div class="between"><b style="text-transform:capitalize">${MONTHS[r.mo - 1]}</b><span class="small">betaler ${kr(r.pay)}</span></div>
+      <div class="bar thin ${r.pay > y.transfer * 1.25 ? 'amber' : ''}"><i style="width:${Math.max(2, r.pay / maxPay * 100)}%"></i></div>
+      <div class="between tiny muted" style="margin-top:4px"><span>${r.big.map(it => esc(it.name)).join(', ') || 'kun faste månedlige'}</span><span style="${r.bal < 0 ? 'color:var(--warm);font-weight:600' : ''}">saldo ${kr(r.bal)}</span></div>
+    </div>`).join('')}</div>
+  <p class="tiny muted">Du kan rette hvornår regningerne betales under <b>Ret budgettet</b> – ud for hver post, der ikke betales hver måned.</p>`;
 }
 function vBackup(){
   const c = S.backup.cloud;
@@ -1441,7 +1549,7 @@ function closePeriod(oldKey, curKey){
   // månedens planlagte opsparing lægges i krukkerne (forudsætter at overførslen sker i banken)
   const n = periodsBetween(oldKey, curKey);
   let planned = 0;
-  S.dreams.forEach(d => { for (let i = 0; i < n; i++){ const m = Math.min(dreamMonthly(d), Math.max(0, d.target - d.saved)); d.saved += m; planned += m; } });
+  S.dreams.forEach(d => { for (let i = 0; i < n; i++){ const m = d.fixed ? dreamMonthly(d) : Math.min(dreamMonthly(d), Math.max(0, d.target - d.saved)); d.saved += m; planned += m; } });
   const inBalance = overTotal < 1;
   hist.inBalance = inBalance;
   S.history[oldKey] = hist;
@@ -1588,6 +1696,13 @@ function applyHousehold(){
   const hh = itemById('husholdning');
   if (hh && !hh.touched) hh.amount = roundUp(200 + 100 * (h.adults - 1) + 80 * kidsLoad, 50);
   if (!S._accTouched){ S.enabled.bil = h.car; S.enabled.boern = h.kids.length > 0; }
+  const tr = itemById('transport');
+  if (tr && !tr.touched && !tr._set){ tr.on = !h.car; }
+  const el = itemById('el');
+  if (el && !el.touched) el.amount = h.housing === 'hus' ? 1000 : 350;
+  const hv = S.dreams.find(d => d.id === 'husvedl');
+  if (h.housing === 'hus' && !hv) S.dreams.push({id: 'husvedl', name: 'Vedligehold af huset', emoji: '🏠', target: 0, monthly: 1500, saved: 0, fixed: true});
+  if (h.housing !== 'hus' && hv && !hv.saved) S.dreams = S.dreams.filter(d => d.id !== 'husvedl');
   syncPersons();
 }
 function nextStep(){
@@ -1612,6 +1727,9 @@ const ACT = {
   prev: () => { hideToast(); if (S.step > 0){ S.step--; save(); render(); } else if (UI.edit) actEditDone(); },
   'goto-name': el => { const k = steps().indexOf(el.dataset.s); if (k >= 0){ S.step = k; save(); render(); } },
   'more-open': () => openSheet(moreSheet()),
+  'year-acc': el => { UI.yearAcc = el.dataset.id; render(); },
+  'inv-add': () => { S.invest.list.push({id: 'inv' + uid(), name: '', monthly: 0}); save(); rerenderKeep(); },
+  'inv-del': el => { S.invest.list = S.invest.list.filter(x => x.id !== el.dataset.id); save(); rerenderKeep(); refreshAvail(); },
   'recon-open': openRecon, 'recon-check': reconCheck,
   'recon-apply': () => reconApply(true), 'recon-skip': () => reconApply(false),
   'cash-open': openCash, 'cash-save': saveCash,
@@ -1634,7 +1752,8 @@ const ACT = {
   },
   'edit-open': () => { UI.edit = true; UI.screen = 'wizard'; S.step = 0; render(); },
   'edit-done': () => actEditDone(),
-  set: el => { if (el.dataset.path === '_varme'){ itemById('varme').on = !JSON.parse(el.dataset.val); save(); rerenderKeep(); refreshAvail(); return; } setPath(el.dataset.path, JSON.parse(el.dataset.val)); if (el.dataset.path === 'household.adults' || el.dataset.path === 'household.car' || el.dataset.path.startsWith('household.kids')) applyHousehold(); save(); rerenderKeep(); },
+  set: el => { if (el.dataset.path === '_billaan'){ const b = itemById('billaan'); b.on = JSON.parse(el.dataset.val); save(); rerenderKeep(); refreshAvail(); return; }
+    if (el.dataset.path === '_varme'){ itemById('varme').on = !JSON.parse(el.dataset.val); save(); rerenderKeep(); refreshAvail(); return; } setPath(el.dataset.path, JSON.parse(el.dataset.val)); if (el.dataset.path === 'household.adults' || el.dataset.path === 'household.car' || el.dataset.path === 'household.housing' || el.dataset.path.startsWith('household.kids')) applyHousehold(); save(); rerenderKeep(); },
   'kid-add': () => { S.household.kids.push({name: '', age: '', share: 1}); applyHousehold(); save(); rerenderKeep(); },
   'kid-del': el => { S.household.kids.splice(Number(el.dataset.i), 1); applyHousehold(); save(); rerenderKeep(); },
   info: el => openSheet(`<p>${el.dataset.t}</p><button class="btn soft" data-act="sheet-close">OK</button>`),
@@ -1674,7 +1793,7 @@ const ACT = {
   'dream-del': el => { S.dreams = S.dreams.filter(d => d.id !== el.dataset.id); save(); rerenderKeep(); refreshAvail(); },
   'rest-to': el => { const t = totals(); if (t.rest <= 0) return;
     if (el.dataset.to === 'buffer'){ buffer().monthly += Math.floor(t.rest); }
-    else if (el.dataset.to === 'invest'){ S.invest.on = true; S.invest.monthly = (S.invest.monthly || 0) * (S.invest.on ? 1 : 0) + Math.floor(t.rest); }
+    else if (el.dataset.to === 'invest'){ const was = S.invest.on; S.invest.on = true; const x = S.invest.list[0]; x.monthly = (was ? (x.monthly || 0) : 0) + Math.floor(t.rest); }
     else { const it = itemById('smaating'); if (it){ it.on = true; it.amount = Math.round(monthly(it) + Math.floor(t.rest)); it.freq = 'm'; } }
     save(); rerenderKeep(); refreshAvail(); },
   chk: el => { const k = el.dataset.k; S.checklist[k] = !S.checklist[k]; save(); rerenderKeep(); },
@@ -1721,7 +1840,8 @@ document.addEventListener('input', e => {
   const el = e.target, t = el.dataset.in; if (!t) return;
   if (t === 'name'){ S.name = el.value.trim(); save(); return; }
   if (t === 'kid'){ const k = S.household.kids[Number(el.dataset.i)]; k[el.dataset.f] = el.value; save(); return; }
-  if (t === 'invest'){ const f = el.dataset.f; S.invest[f] = f === 'name' ? el.value : parseAmount(el.value); save(); refreshAvail(); return; }
+  if (t === 'billstart'){ S.billStart = S.billStart || {}; S.billStart[el.dataset.id] = parseAmount(el.value); save(); return; }
+  if (t === 'inv'){ const x = S.invest.list.find(v => v.id === el.dataset.id); const f = el.dataset.f; x[f] = f === 'name' ? el.value : parseAmount(el.value); save(); refreshAvail(); return; }
   if (t === 'partner'){ S.household.partnerName = el.value.trim(); save(); return; }
   if (t === 'item-amt'){ const it = itemById(el.dataset.id); it.amount = parseAmount(el.value); it.touched = true; save(); const s = $('#isub-' + it.id); if (s) s.innerHTML = itemSub(it); refreshAvail(); return; }
   if (t === 'inc-amt'){ const i = S.income.find(x => x.id === el.dataset.id); i.amount = parseAmount(el.value); i.est = false; save(); const s = $('#isub-' + i.id); if (s) s.innerHTML = i.freq !== 'm' ? `≈ ${kr(monthly(i))} om måneden` : ''; refreshAvail(); return; }
@@ -1730,10 +1850,13 @@ document.addEventListener('input', e => {
 document.addEventListener('input', e => { if (['gB','gP','gK'].includes(e.target.id)) updateGross(); });
 document.addEventListener('input', e => { if (e.target.id === 'tdAmt'){ const b = document.querySelector('[data-act="todream-save"]'); if (b) updateTdInfo(b.dataset.id); } });
 document.addEventListener('change', e => {
-  const el = e.target, t = el.dataset.ch; if (!t) return;
+  const el = e.target;
+  if (el.dataset.in === 'billstart'){ rerenderKeep(); return; }
+  const t = el.dataset.ch; if (!t) return;
   const id = el.dataset.id;
-  if (t === 'item-on'){ const it = itemById(id); it.on = el.checked; }
+  if (t === 'item-on'){ const it = itemById(id); it.on = el.checked; it._set = true; UI.chkOff = UI.chkOff || new Set(); UI.chkOff.add(id); }
   else if (t === 'item-freq'){ const it = itemById(id); it.freq = el.value; it.touched = true; }
+  else if (t === 'item-mstart'){ itemById(id).mStart = Number(el.value); }
   else if (t === 'inc-on'){ S.income.find(x => x.id === id).on = el.checked; }
   else if (t === 'inc-freq'){ S.income.find(x => x.id === id).freq = el.value; }
   else if (t === 'acc-on'){ S.enabled[id] = el.checked; S._accTouched = true; }
