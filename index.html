@@ -988,18 +988,28 @@ function postGroups(withFun){
 }
 function postsFor(pk, withFun){
   const ex = S.entries.filter(e => e.p === pk && e.type === 'expense');
+  const sum = l => l.reduce((s, e) => s + e.amount, 0);
   const rows = postGroups(withFun).map(g => {
     const list = ex.filter(e => g.items.includes(e.item) || (g.key === 'tantfjas' && e.acc === 'tantfjas'));
     const budget = g.items.reduce((s, id) => s + monthly(itemById(id)), 0);
-    return {...g, budget, list, spent: list.reduce((s, e) => s + e.amount, 0)};
+    return {...g, acc: g.key === 'tantfjas' ? 'tantfjas' : accOf(itemById(g.items[0])), budget, list, spent: sum(list)};
   });
   const counted = new Set(rows.flatMap(r => r.list.map(e => e.id)));
-  const rare = ex.filter(e => !counted.has(e.id) && itemById(e.item) && itemById(e.item).kind === 'var' && (itemById(e.item).freq || 'm') !== 'm');
-  rare.forEach(e => counted.add(e.id));
+  const rareItems = activeItems().filter(it => it.kind === 'var' && (it.freq || 'm') !== 'm' && (withFun || accOf(it) !== 'tantfjas'));
+  const rareAccs = [...new Set(rareItems.map(accOf))];
+  rareAccs.forEach(a => {
+    const its = rareItems.filter(it => accOf(it) === a);
+    const list = ex.filter(e => !counted.has(e.id) && its.some(it => it.id === e.item));
+    list.forEach(e => counted.add(e.id));
+    const budget = its.reduce((s, it) => s + monthly(it), 0);
+    if (list.length || withFun) rows.push({key: 'rare:' + a, acc: a, name: 'Sjældne udgifter', ic: '🗓️', budget, list, spent: sum(list), rare: true,
+      info: `Opsparing til ${its.map(it => it.name.toLowerCase()).join(', ')}. Det er helt normalt, at den går over den måned, regningen kommer.`});
+  });
   const rest = ex.filter(e => !counted.has(e.id) && (withFun || e.acc !== 'tantfjas'));
-  const sum = l => l.reduce((s, e) => s + e.amount, 0);
-  if (rare.length) rows.push({key: 'rare', name: 'Sjældne udgifter', ic: '🗓️', budget: 0, list: rare, spent: sum(rare), info: 'Tandlæge, gaver, service o.l. – dem sparer du op til hver måned.'});
-  if (rest.length) rows.push({key: 'andet', name: 'Diverse og andet', ic: '📦', budget: 0, list: rest, spent: sum(rest)});
+  [...new Set(rest.map(e => e.acc))].forEach(a => {
+    const list = rest.filter(e => e.acc === a);
+    rows.push({key: 'andet:' + a, acc: a, name: 'Diverse og andet', ic: '📦', budget: 0, list, spent: sum(list), info: 'Det, der ikke har sin egen post. Det trækkes fra ' + (ACC[a]?.name || 'kontoen') + '.'});
+  });
   return rows;
 }
 function byLabel(list){
@@ -1007,12 +1017,14 @@ function byLabel(list){
   list.forEach(e => { const l = entryLabel(e); const k = l.t.replace(/ – .*$/, ''); (by[k] = by[k] || {ic: l.ic, sum: 0}).sum += e.amount; });
   return Object.entries(by).sort((x, y) => y[1].sum - x[1].sum);
 }
-function postRow(r){
+function postRow(r, o = {}){
   const left = r.budget - r.spent;
+  if (r.rare) return `<div class="srow" data-act="post-open" data-k="${r.key}"${o.sub ? ' style="padding:8px 0 8px 14px;border-left:3px solid var(--line);margin-left:2px;border-top:0"' : ''}><div class="between"><span class="small">${r.ic} <b>${esc(r.name)}</b></span><span class="small" style="font-weight:600;white-space:nowrap;margin-left:8px">${kr(r.spent)} brugt</span></div><div class="tiny muted" style="margin-top:3px">Sparer ${kr(r.budget)} op om måneden${o.acc && ACC[r.acc] ? ' · fra ' + ACC[r.acc].name : ''}</div></div>`;
   const right = r.budget > 0 ? (left < 0 ? `<span style="color:var(--warm)">${kr(-left)} over</span>` : `${kr(left)} tilbage`) : `${kr(r.spent)} brugt`;
   const pct = r.budget > 0 ? Math.min(100, Math.max(0, r.spent / r.budget * 100)) : 0;
-  const sub = r.budget > 0 ? `${kr(r.spent)} af ${kr(r.budget)}` : byLabel(r.list).slice(0, 3).map(([n, v]) => `${esc(n)} ${krs(v.sum)}`).join(' · ');
-  return `<div class="srow" data-act="post-open" data-k="${r.key}">
+  let sub = r.budget > 0 ? `${kr(r.spent)} af ${kr(r.budget)}` : byLabel(r.list).slice(0, 3).map(([n, v]) => `${esc(n)} ${krs(v.sum)}`).join(' · ');
+  if (o.acc && ACC[r.acc]) sub += ` · fra ${ACC[r.acc].name}`;
+  return `<div class="srow" data-act="post-open" data-k="${r.key}"${o.sub ? ' style="padding:8px 0 8px 14px;border-left:3px solid var(--line);margin-left:2px;border-top:0"' : ''}>
     <div class="between"><span class="small">${r.ic} <b>${esc(r.name)}</b></span><span class="small" style="font-weight:600;white-space:nowrap;margin-left:8px">${right}</span></div>
     ${r.budget > 0 ? `<div class="bar thin ${tone(left, r.budget)}"><i style="width:${pct}%"></i></div>` : ''}
     <div class="tiny muted" style="margin-top:3px">${sub}</div></div>`;
@@ -1046,8 +1058,8 @@ function monthReport(pk){
   return {pk, accs, budget, spent, surplus, over, posts, count: ex.length, days, prevSpent, top: byLabel(ex).slice(0, 3)};
 }
 function reportHtml(R, live){
-  const good = R.posts.filter(r => r.budget > 0 && r.spent > 0 && r.budget - r.spent >= 1).sort((a, b) => (b.budget - b.spent) - (a.budget - a.spent));
-  const bad = R.posts.filter(r => r.budget > 0 && r.spent - r.budget >= 1).sort((a, b) => (b.spent - b.budget) - (a.spent - a.budget));
+  const good = R.posts.filter(r => !r.rare && r.budget > 0 && r.spent > 0 && r.budget - r.spent >= 1).sort((a, b) => (b.budget - b.spent) - (a.budget - a.spent));
+  const bad = R.posts.filter(r => !r.rare && r.budget > 0 && r.spent - r.budget >= 1).sort((a, b) => (b.spent - b.budget) - (a.spent - a.budget));
   const net = R.surplus - R.over;
   let head;
   if (!R.count) head = live ? 'Du har ikke registreret noget endnu i denne periode.' : 'Der blev ikke registreret noget i perioden. Prøv at bruge knapperne lidt oftere – så bliver rapporten meget mere værd.';
@@ -1132,7 +1144,7 @@ function vHome(){
   <h2 style="margin-top:16px">Hvad har du brugt?</h2>
   <div class="qgrid">${tiles.join('')}</div>
   ${(() => { const rows = postsFor(curPeriod().key, false); UI.postPk = null; UI.postBack = 'hjem';
-    return rows.length ? `<h2 style="margin-top:18px">Dine poster</h2><div class="card" style="padding:4px 16px 8px">${rows.map(postRow).join('')}</div>` : ''; })()}
+    return rows.length ? `<h2 style="margin-top:18px">Dine poster</h2><p class="tiny muted" style="margin:-4px 0 8px">Posterne er dele af dine konti. Dagligvarer og lommepenge hører f.eks. under Hverdag.</p><div class="card" style="padding:4px 16px 8px">${rows.map(r => postRow(r, {acc: true})).join('')}</div>` : ''; })()}
   ${nearEnd ? banner(`${kr(d.left)} tilbage på fornøjelser. Til ${dream.emoji} ${esc(dream.name)}?`, `<button class="btn small" data-act="to-dream" data-id="${dream.id}" data-amt="${Math.floor(d.left)}" data-from="tantfjas">Flyt</button>`) : ''}
   ${reconDue ? banner('Tid til et hurtigt tjek med banken.', `<button class="btn small" data-act="recon-open">Tjek</button>`) : ''}
   ${backupDue ? banner('Tag en backup af dine tal.', `<button class="btn small" data-act="tab" data-tab="backup">Backup</button>`) : ''}`;
@@ -1145,10 +1157,11 @@ function vOverview(){
   <h1>Overblik</h1>
   ${estBanner()}
   <p class="hello" style="margin-bottom:10px">${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage til løn</p>
-  <div class="card" style="padding:6px 16px 10px">${accs.map(a => { const s = accStatus(a.id); return statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`); }).join('')}</div>
-  <p class="tiny muted" style="margin-top:-2px">Tryk på en konto for at se, hvad pengene er gået til.</p>
-  ${(() => { const rows = postsFor(p.key, true); UI.postPk = null; UI.postBack = 'overblik';
-    return rows.length ? `<h2>Poster</h2><div class="card" style="padding:4px 16px 8px">${rows.map(postRow).join('')}</div>` : ''; })()}
+  ${(() => { const rows = postsFor(p.key, false); UI.postPk = null; UI.postBack = 'overblik';
+    return accs.map(a => { const s = accStatus(a.id); const sub = rows.filter(r => r.acc === a.id);
+      const show = a.id === 'tantfjas' ? [] : sub.filter(r => r.budget > 0 || r.spent > 0);
+      return `<div class="card" style="padding:6px 16px 10px">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`)}${show.length > 1 || (show.length === 1 && show[0].budget < s.budget - 1) ? show.map(r => postRow(r, {sub: true})).join('') : ''}</div>`; }).join(''); })()}
+  <p class="tiny muted" style="margin-top:-2px">Øverst i hvert kort står hele kontoen. Under den står de poster, kontoen er delt op i. Tryk for at se, hvad pengene gik til.</p>
   <p class="center" style="margin:4px 0 0"><button class="btn link small" data-act="tab" data-tab="rapport">📊 Se månedsrapport ›</button></p>
   <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="income-open">+ Penge ind</button><button class="btn small soft" data-act="move-open">Flyt mellem konti</button><button class="btn small soft" data-act="recon-open">Tjek med banken</button></div>
   <h2>Drømme</h2>
