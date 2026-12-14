@@ -336,6 +336,7 @@ const TEMPLATE = [
   T('hverdag','husholdning','Rengøring og toiletartikler',200,'m','hverdag','var',true,'', {ic:'🧴'}),
   T('hverdag','toej','Lommepenge',600,'m','hverdag','var',true,'Dine egne penge til alt det personlige: tøj, sko, hobby, bøger og de ting, der ikke hører til andre poster.', {ic:'👛', person:'a1'}),
   T('hverdag','toej_a2','Lommepenge',600,'m','hverdag','var',true,'Den anden voksnes egne penge til tøj, sko og personlige ting.', {ic:'👛', person:'a2', cond:'two'}),
+  T('hverdag','diverse','Diverse',200,'m','hverdag','var',true,'Batterier, frimærker, et gebyr, en indsamling – det, der ikke passer andre steder. Så rører det ikke madpengene.', {ic:'📦'}),
   T('hverdag','medicin','Medicin og apotek',100,'m','hverdag','var',false,'', {ic:'💊'}),
   T('pleje','frisor','Frisør',350,'m','pleje','var',true,'Hvis du går hver anden måned til 700 kr., er det 350 kr. om måneden. Klipper du dig selv, kan du sætte et lavere beløb.', {ic:'✂️'}),
   T('pleje','negle','Negle og skønhed',300,'m','pleje','var',false,'Negle, vipper, bryn, massage o.l.', {ic:'💅'}),
@@ -440,6 +441,11 @@ function migrate(d){
   s._env2 = true;
   if (d.setupDone && !d._res1){ s.news = {...(s.news || {}), res: true}; s.resSince = Date.now(); }
   s._res1 = true;
+  if (!d._res2){
+    const dv = s.items.find(i => i.id === 'diverse'); if (dv && d.setupDone){ dv.on = true; dv.amount = 0; }
+    s.items.forEach(i => { if (i.kind === 'fixed' && (i.freq || 'm') !== 'm' && /vedlige/i.test(i.name || '')){ i.kind = 'var'; i.save = true; i.saveSince = Date.now(); i.saveStart = 0; } });
+  }
+  s._res2 = true;
   if (!d.features) s.features = {level: d.setupDone ? 3 : 1, on: {}};
   if (!s.snooze) s.snooze = {};
   if (s.salaryOnForbrug === undefined) s.salaryOnForbrug = !(d.bankAck && d.bankAck.forbrug !== undefined);
@@ -592,7 +598,7 @@ function accStatus(a, pk = curPeriod().key){
 }
 function varAccounts(){
   return ACCOUNTS.filter(a => a.kind !== 'saving' && accEnabled(a.id) &&
-    (a.id === 'hverdag' || a.id === 'tantfjas' || activeItems().some(it => it.kind === 'var' && accOf(it) === a.id)));
+    (a.id === 'hverdag' || a.id === 'tantfjas' || activeItems().some(it => it.kind === 'var' && accOf(it) === a.id && !offBudget(it))));
 }
 function dailyInfo(){
   const p = curPeriod(), st = accStatus('tantfjas', p.key), dl = daysLeft(p);
@@ -859,7 +865,7 @@ function itemRow(it){
     <div class="amt"><input data-in="item-amt" data-id="${it.id}" inputmode="decimal" value="${it.amount || ''}" placeholder="0 kr.">${freqSelect('item-freq', it.id, it.freq)}</div>
     ${it.on && it.kind === 'fixed' && it.freq !== 'm' ? `<div style="grid-column:2" class="row small"><span class="muted">Betales første gang i</span><select data-ch="item-mstart" data-id="${it.id}" style="width:auto;padding:6px 28px 6px 10px;font-size:15px">${MONTHS.map((n, k) => `<option value="${k + 1}" ${(it.mStart || 1) === k + 1 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${it.on ? `<div style="grid-column:2" class="row small"><span class="muted">Betales</span><span class="seg" style="display:inline-flex;padding:2px"><button class="${it.kind === 'fixed' ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-kind" data-id="${it.id}" data-v="fixed">Automatisk</button><button class="${it.kind === 'var' ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-kind" data-id="${it.id}" data-v="var">Med knap</button></span></div>` : ''}
-    ${it.on && canReserve(it) ? `<div style="grid-column:2" class="row small"><span class="muted">Pengene</span><span class="seg" style="display:inline-flex;padding:2px"><button class="${isReserve(it) ? '' : 'on'}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-save" data-id="${it.id}" data-v="0">Løbende</button><button class="${isReserve(it) ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-save" data-id="${it.id}" data-v="1">Til side</button></span></div>` : ''}
+    ${it.on && canToggleReserve(it) ? `<div style="grid-column:2" class="row small"><span class="muted">Pengene</span><span class="seg" style="display:inline-flex;padding:2px"><button class="${isReserve(it) ? '' : 'on'}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-save" data-id="${it.id}" data-v="0">Løbende</button><button class="${isReserve(it) ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-save" data-id="${it.id}" data-v="1">Til side</button></span></div>` : ''}
     ${it.on && feat('bank') ? `<div style="grid-column:2" class="row small"><span class="muted">Betales fra</span>${bankSelect(it)}</div>` : ''}
     ${it.on && !it.custom && it.touched ? `<div style="grid-column:2"><button class="btn link tiny" style="padding:0;font-weight:500;color:var(--muted)" data-act="item-est" data-id="${it.id}">Ved ikke – brug et skøn</button></div>` : ''}
   </div>`;
@@ -1075,10 +1081,11 @@ function resolveBank(k){
 function itemBank(it){ return resolveBank(it.bank) || defaultItemBank(it); }
 const savMapped = it => !!it && isSaveBank(itemBank(it));
 /* "sat til side": udgifter på Forbrug, man ikke ved hvornår kommer (tandlæge, frisør, gaver). De sparer op måned for måned og tælles ikke med i de daglige penge */
-const RES_GROUPS = ['pleje', 'gaver'];
+const RES_GROUPS = ['pleje', 'gaver'], RES_BANKS = ['forbrug', 'regninger'];
 const defReserve = it => (it.freq || 'm') !== 'm' || RES_GROUPS.includes(it.g);
-const canReserve = it => !!it && it.kind === 'var' && !savMapped(it) && itemBank(it) === 'forbrug';
-const isReserve = it => canReserve(it) && (it.save !== undefined ? !!it.save : defReserve(it));
+const canReserve = it => !!it && it.kind === 'var' && !savMapped(it) && RES_BANKS.includes(itemBank(it));
+const isReserve = it => canReserve(it) && (itemBank(it) === 'regninger' || (it.save !== undefined ? !!it.save : defReserve(it)));
+const canToggleReserve = it => canReserve(it) && itemBank(it) === 'forbrug';
 const offBudget = it => savMapped(it) || isReserve(it);
 const reserveItems = () => activeItems().filter(isReserve);
 const reserveTotal = () => Math.round(reserveItems().reduce((s, it) => s + itemReserve(it).left, 0));
@@ -1339,7 +1346,8 @@ function defaultItemBank(it){
   const a = accOf(it);
   if (it.kind === 'fixed') return bankTargetFixed(a);
   if ((it.freq || 'm') === 'm') return cardBank(a);
-  return ITEM_SPLIT.includes(a) && isOwn(a) ? a : 'forbrug';
+  if (ITEM_SPLIT.includes(a) && isOwn(a)) return a;
+  return a === 'regninger' || ACC[a]?.fallback === 'regninger' ? 'regninger' : 'forbrug';
 }
 function entryBank(e){ const it = itemById(e.item); return it ? itemBank(it) : cardBank(e.acc); }
 function savingBank(kind, d){
@@ -1540,15 +1548,16 @@ function homeGroups(){
   });
   const pl = activeItems().filter(it => it.kind === 'var' && it.g === 'pleje');
   if (pl.length) g.push({key: 'pleje', name: 'Personlig pleje', ic: '🧴', acc: accOf(pl[0]), tags: TAGS.pleje.filter(t => !t.item || ['negle', 'briller'].indexOf(t.item) < 0 || pl.some(it => it.id === t.item))});
-  g.push({key: 'diverse', name: 'Diverse', ic: '📦', acc: mad ? accOf(mad) : 'hverdag', tags: [], simple: true,
-    hint: 'Det, der ikke passer andre steder: batterier, frimærker, et gebyr, en indsamling. Trækkes fra ' + ACC.hverdag.name + '.'});
+  const dv = ownItem('diverse');
+  g.push({key: 'diverse', name: 'Diverse', ic: '📦', acc: dv ? accOf(dv) : mad ? accOf(mad) : 'hverdag', item: dv ? dv.id : undefined, tags: [], simple: true,
+    hint: dv ? 'Det, der ikke passer andre steder: batterier, frimærker, et gebyr, en indsamling. Trækkes fra din Diverse-post – ikke fra madpengene.' : 'Det, der ikke passer andre steder: batterier, frimærker, et gebyr, en indsamling. Trækkes fra ' + ACC.hverdag.name + '.'});
   const br = ownItem('braendstof');
   if (h.car && br) g.push({key: 'bil', name: 'Bil', ic: '🚗', acc: accOf(br), tags: TAGS.bil});
   g.forEach(x => { if (!x.simple) x.tags = [...x.tags, ...((S.customTags || {})[x.key] || [])]; });
   return g;
 }
 const groupByKey = k => homeGroups().find(g => g.key === k);
-const inGroup = it => ['mad', 'husholdning', 'medicin', 'dyrfoder', 'braendstof', 'service'].includes(it.id) || ['tantfjas', 'pleje', 'gaver'].includes(it.g) || !!it.person;
+const inGroup = it => ['diverse', 'mad', 'husholdning', 'medicin', 'dyrfoder', 'braendstof', 'service'].includes(it.id) || ['tantfjas', 'pleje', 'gaver'].includes(it.g) || !!it.person;
 
 /* ---------- poster (følg hver post) ---------- */
 const isMonthlyVar = it => it.kind === 'var' && (it.freq || 'm') === 'm';
@@ -1733,15 +1742,18 @@ function nextNudge(){
 }
 /* Mad og husholdning uden lommepenge (de vises på deres egen linje) */
 function foodStatus(pk = curPeriod().key){
-  const st = accStatus('hverdag', pk), ps = activeItems().filter(it => it.kind === 'var' && it.person && accOf(it) === 'hverdag' && !offBudget(it));
+  const st = accStatus('hverdag', pk), ps = activeItems().filter(it => it.kind === 'var' && (it.person || it.id === 'diverse') && accOf(it) === 'hverdag' && !offBudget(it));
   const pb = ps.reduce((x, it) => x + monthly(it), 0), psp = S.entries.filter(e => e.p === pk && e.type === 'expense' && ps.some(it => it.id === e.item)).reduce((x, e) => x + e.amount, 0);
   const budget = st.budget - pb, spent = st.spent - psp; return {budget, spent, left: budget - spent};
 }
+function resRow(it, r = itemReserve(it)){
+  return `<div class="between pk" data-q="${esc(itemFull(it).toLowerCase())}" style="padding:9px 0;gap:10px;border-top:1px solid var(--line);cursor:pointer" data-act="res-item" data-id="${it.id}"><span class="small" style="min-width:0">${it.ic || '•'} <b>${esc(itemFull(it))}</b><div class="tiny muted">${kr(Math.round(monthly(it)))}/md lægges til side${r.spent > 0 ? ` · ${kr(r.spent)} brugt` : ''}</div></span><b class="small" style="white-space:nowrap;${r.left < 0 ? 'color:var(--warm)' : ''}">${r.left < 0 ? kr(-r.left) + ' over' : kr(r.left) + ' klar'} ›</b></div>`;
+}
 function openReserves(){
   const its = reserveItems().map(it => ({it, r: itemReserve(it)})).sort((a, b) => b.r.left - a.r.left), tot = its.reduce((x, y) => x + y.r.left, 0);
-  openSheet(`<div class="sh"><span class="ic">🗓️</span><div><b>Sat til side</b><div class="small muted">${tot < 0 ? `${kr(-Math.round(tot))} mere brugt end lagt til side` : `${kr(Math.round(tot))} står klar på ${esc(envName('forbrug'))}`}</div></div></div>
+  openSheet(`<div class="sh"><span class="ic">🗓️</span><div><b>Sat til side</b><div class="small muted">${tot < 0 ? `${kr(-Math.round(tot))} mere brugt end lagt til side` : `${kr(Math.round(tot))} står klar`}</div></div></div>
     <p class="small muted" style="margin:10px 0 6px">Udgifter, du ikke ved præcis hvornår kommer. Hver måned lægges budgettet til side, og når regningen kommer, betales den herfra – ikke af madpengene.</p>
-    <div class="card" style="padding:2px 14px">${its.length ? its.map(({it, r}) => `<div class="between" style="padding:9px 0;gap:10px;border-top:1px solid var(--line);cursor:pointer" data-act="res-item" data-id="${it.id}"><span class="small" style="min-width:0">${it.ic || '•'} <b>${esc(itemFull(it))}</b><div class="tiny muted">${kr(Math.round(monthly(it)))}/md lægges til side${r.spent > 0 ? ` · ${kr(r.spent)} brugt` : ''}</div></span><b class="small" style="white-space:nowrap;${r.left < 0 ? 'color:var(--warm)' : ''}">${r.left < 0 ? kr(-r.left) + ' over' : kr(r.left) + ' klar'} ›</b></div>`).join('') : '<p class="small muted">Ingen poster.</p>'}</div>
+    ${RES_BANKS.map(bk => { const l = its.filter(x => itemBank(x.it) === bk); if (!l.length) return ''; return `<div class="tiny muted" style="margin:14px 0 4px">På ${esc(envName(bk))} · ${(t => t < 0 ? kr(-t) + ' over' : kr(t) + ' klar')(Math.round(l.reduce((x, y) => x + y.r.left, 0)))}</div><div class="card" style="padding:2px 14px;margin:0">${l.map(({it, r}) => resRow(it, r)).join('')}</div>`; }).join('') || '<p class="small muted">Ingen poster.</p>'}
     <p class="tiny muted">Tryk på en post for at skrive en udgift eller rette, hvad der står klar. Under Budget kan du for hver post vælge, om den skal lægges til side eller tælle med i de daglige penge.</p>
     <button class="btn mt" data-act="sheet-close">Luk</button>`);
 }
@@ -1912,6 +1924,7 @@ function openGroup(k){
   let head = `${ACC[G.acc].name} · ${s.left < 0 ? kr(-s.left) + ' over' : kr(s.left) + ' tilbage'}`;
   const gRes = reserveItems().filter(i => (G.key === 'pleje' && i.g === 'pleje') || (G.item && i.id === G.item));
   if (gRes.length){ const l = gRes.reduce((x, i) => x + itemReserve(i).left, 0); head = `Sat til side · ${l < 0 ? kr(-l) + ' mangler' : kr(l) + ' klar'}`; }
+  else if (G.item && !(monthly(itemById(G.item)) > 0)) head = `${esc(itemById(G.item).name)} · sæt et beløb under Budget`;
   else if (G.item){ const it = itemById(G.item), sp = S.entries.filter(e => e.p === curPeriod().key && e.type === 'expense' && e.item === G.item).reduce((x, e) => x + e.amount, 0), l = monthly(it) - sp; head = `${esc(it.name)} · ${l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'}`; }
   UI.chip = G.def || null; UI.grp = k;
   openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${head}</div></div></div>
@@ -1930,15 +1943,15 @@ function saveGroup(k){
   const mapped = !G.item && tag && tag.item ? ownItem(tag.item) : null;
   const item = G.item || (mapped ? mapped.id : null);
   const a = G.item ? G.acc : (mapped ? accOf(mapped) : G.acc), now = Date.now();
-  const label = tag ? (G.item ? `${tag.name} – ${G.name}` : tag.name) : (G.item ? `${G.sub} – ${G.name}` : G.name);
+  const label = tag ? (G.item ? `${tag.name} – ${G.name}` : tag.name) : (G.item && G.sub ? `${G.sub} – ${G.name}` : G.name);
   const e = {id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'expense', item, acc: a, amount, note: $('#note').value.trim(), tag: tag ? tag.id : null, label, ic: tag ? tag.ic : G.ic};
   S.entries.push(e); save(); closeSheet(); rerenderKeep(); spendToast(e, a);
 }
 function spendToast(e, a){
   const it = itemById(e.item), bk = it ? itemBank(it) : null;
   if (it && bk && !bankHasCard(bk) && it.kind === 'var'){
-    const r = savMapped(it) ? itemReserve(it) : null;
-    toast(`Gemt på ${esc(envName(bk))}.${r ? (r.left >= 0 ? ` ${kr(r.left)} under budget.` : ` ${kr(-r.left)} over budget.`) : ''} Betalte du med kortet, så flyt ${kr(e.amount)} fra ${esc(envName(bk))} til ${esc(envName('forbrug'))}.`, null, 8000);
+    const r = savMapped(it) || isReserve(it) ? itemReserve(it) : null, rs = isReserve(it);
+    toast(`Gemt på ${esc(envName(bk))}.${r ? (rs ? (r.left >= 0 ? ` ${esc(it.name)}: ${kr(r.left)} står stadig klar.` : ` ${esc(it.name)}: ${kr(-r.left)} mere end lagt til side.`) : (r.left >= 0 ? ` ${kr(r.left)} under budget.` : ` ${kr(-r.left)} over budget.`)) : ''} Betalte du med kortet, så flyt ${kr(e.amount)} fra ${esc(envName(bk))} til ${esc(envName('forbrug'))}.`, null, 8000);
     return;
   }
   if (it && isReserve(it)){ const r = itemReserve(it);
@@ -1979,19 +1992,49 @@ function saveStart(){
   toast('Dit budget er klar. Brug knapperne, når du har købt noget. 🌿', null, 6000);
 }
 function moreSheet(){
-  const items = activeItems().filter(it => it.kind === 'var');
-  const groups = varAccounts().map(a => ({a, list: items.filter(it => accOf(it) === a.id)})).filter(g => g.list.length);
-  const extra = (UI.moreTiles || []);
-  return `<h3>Andet</h3>
-    ${extra.length ? `<div class="qgrid" style="margin:8px 0 4px">${extra.join('')}</div>` : ''}
-    <div class="btns" style="margin-top:6px"><button class="btn small soft" data-act="income-open">+ Penge ind</button><button class="btn small soft" data-act="move-open">Flyt mellem konti</button></div>
-    <p class="small muted" style="margin-top:14px">Tryk på en kategori for at skrive, hvad du har brugt. ★ viser den på forsiden.</p>
-    ${groups.map(g => `<div class="tiny muted" style="margin:14px 0 2px">${g.a.icon} ${g.a.name}</div>
-      <div class="card" style="padding:4px 8px 4px 14px;margin:4px 0">${g.list.map(it => `
-        <div class="li" style="cursor:default"><div class="ic">${it.ic || g.a.icon}</div>
-        <div class="grow" data-act="spend" data-id="${it.id}" style="cursor:pointer">${esc(itemFull(it))}</div>
-        ${inGroup(it) ? '' : `<button class="star ${it.fav ? 'on' : ''}" data-act="fav" data-id="${it.id}" aria-label="Vis på forsiden">${it.fav ? '★' : '☆'}</button>`}</div>`).join('')}</div>`).join('')}
+  const pk = curPeriod().key, extra = (UI.moreTiles || []);
+  const spentNow = it => S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === it.id).reduce((x, e) => x + e.amount, 0);
+  const star = it => inGroup(it) ? '' : `<button class="star ${it.fav ? 'on' : ''}" data-act="fav" data-id="${it.id}" aria-label="Vis på forsiden">${it.fav ? '★' : '☆'}</button>`;
+  const row = (q, act, attr, ic, name, right, sub, extraHtml = '', warm = false) => `<div class="li pk" data-q="${esc(q.toLowerCase())}" style="cursor:default"><div class="ic">${ic}</div>
+    <div class="grow" data-act="${act}" ${attr} style="cursor:pointer;min-width:0">${esc(name)}${sub ? `<div class="tiny muted">${sub}</div>` : ''}</div>
+    <span class="small" data-act="${act}" ${attr} style="white-space:nowrap;cursor:pointer;font-weight:600;${warm ? 'color:var(--warm)' : ''}">${right}</span>${extraHtml}</div>`;
+  const itRow = it => {
+    if (isReserve(it)){ const r = itemReserve(it); return row(itemFull(it), 'res-item', `data-id="${it.id}"`, it.ic || '🗓️', itemFull(it), r.left < 0 ? kr(-r.left) + ' over' : kr(r.left) + ' klar', '', star(it), r.left < 0); }
+    const bk = itemBank(it);
+    if (savMapped(it)){ const r = itemReserve(it); return row(itemFull(it), 'spend', `data-id="${it.id}"`, it.ic || '•', itemFull(it), r.left < 0 ? kr(-r.left) + ' over' : kr(r.left) + ' klar', 'fra ' + esc(envName(bk)), star(it), r.left < 0); }
+    if ((it.freq || 'm') !== 'm' && bk !== 'forbrug'){ let ev = null; try { const d = reconDefs().find(b => b.key === bk); ev = d ? reconExpected(d) : null; } catch (e) {}
+      return row(itemFull(it), 'spend', `data-id="${it.id}"`, it.ic || '•', itemFull(it), '', `sparer op på ${esc(envName(bk))}${ev !== null ? ` · ca. ${kr(ev)} på kontoen` : ''}`, star(it)); }
+    const l = monthly(it) - spentNow(it);
+    return row(itemFull(it), 'spend', `data-id="${it.id}"`, it.ic || ACC[accOf(it)].icon, itemFull(it), monthly(it) > 0 ? (l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage') : '', bk !== 'forbrug' ? 'fra ' + esc(envName(bk)) : '', star(it), l < 0 && monthly(it) > 0);
+  };
+  const items = activeItems().filter(it => it.kind === 'var' && it.id !== 'diverse');
+  const seen = new Set(), recent = [];
+  for (let k = S.entries.length - 1; k >= 0 && recent.length < 3; k--){ const it = itemById(S.entries[k].item); if (it && it.on && it.kind === 'var' && it.id !== 'diverse' && !seen.has(it.id)){ seen.add(it.id); recent.push(it); } }
+  const sec = (title, html) => html ? `<div class="pks"><div class="tiny muted" style="margin:14px 0 2px">${title}</div><div class="card" style="padding:4px 8px 4px 14px;margin:4px 0">${html}</div></div>` : '';
+  const resBy = bk => items.filter(it => isReserve(it) && itemBank(it) === bk).map(itRow).join('');
+  const daily = items.filter(it => !isReserve(it) && !savMapped(it) && itemBank(it) === 'forbrug' && !it.person);
+  const own = items.filter(it => !isReserve(it) && (savMapped(it) || itemBank(it) !== 'forbrug') && !it.person);
+  const pots = [buffer(), ...S.dreams.filter(d => d.pot && d.on), ...realDreams()].filter(d => d && (d.saved || 0) > 0);
+  const dv = ownItem('diverse');
+  return `<h3>Vælg post</h3>
+    <input id="pkSearch" data-in="post-search" placeholder="🔍 Søg i dine poster …" autocomplete="off" style="margin-top:4px">
+    ${extra.length ? `<div class="qgrid pkx" style="margin:10px 0 4px">${extra.join('')}</div>` : ''}
+    ${sec('Senest brugt', recent.map(itRow).join(''))}
+    ${RES_BANKS.map(bk => sec(`Sat til side på ${esc(envName(bk))}`, resBy(bk))).join('')}
+    ${sec('Løbende', daily.map(itRow).join(''))}
+    ${sec('Fra egne konti', own.map(itRow).join(''))}
+    ${sec('Brug af opsparing', pots.map(d => row(d.name || 'Opsparing', 'pot-use', `data-id="${d.id}"`, d.emoji || '💰', d.name || 'Opsparing', kr(d.saved || 0), 'sparet op')).join(''))}
+    ${sec('Passer ikke nogen post', row('diverse andet', 'group-open', 'data-g="diverse"', '📦', 'Diverse', dv && monthly(dv) > 0 ? (() => { const l = monthly(dv) - spentNow(dv); return l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'; })() : '', 'batterier, frimærker, gebyrer …'))}
+    <p class="small muted pkn" style="margin:14px 0 0" hidden>Ingen poster passer. Brug Diverse.</p>
+    <div class="btns" style="margin-top:12px"><button class="btn small soft" data-act="income-open">+ Penge ind</button><button class="btn small soft" data-act="move-open">Flyt mellem konti</button></div>
     <button class="btn ghost mt" data-act="sheet-close">Luk</button>`;
+}
+function filterPick(q){
+  q = q.trim().toLowerCase(); const box = $('#sheetBody'); if (!box) return;
+  box.querySelectorAll('.pk').forEach(r => { r.hidden = !!q && !r.dataset.q.includes(q); });
+  box.querySelectorAll('.pks').forEach(sc => { const rs = [...sc.querySelectorAll('.pk')]; sc.hidden = rs.length > 0 && rs.every(r => r.hidden); });
+  const ex = box.querySelector('.pkx'); if (ex) ex.hidden = !!q;
+  const none = box.querySelector('.pkn'); if (none) none.hidden = !q || [...box.querySelectorAll('.pk')].some(r => !r.hidden);
 }
 function vDreams(){
   const list = [buffer(), ...S.dreams.filter(d => d.pot && d.on), ...realDreams()].filter(Boolean);
@@ -2907,7 +2950,7 @@ const ACT = {
   'acc-open': el => { UI.accId = el.dataset.id; UI.tab = 'konto'; render(); },
   'start-save': saveStart,
   'start-skip': () => { closeSheet(); toast('Dit budget er klar. Brug knapperne, når du har købt noget. 🌿', null, 6000); },
-  fav: el => { const it = itemById(el.dataset.id); it.fav = !it.fav; save(); $('#sheetBody').innerHTML = moreSheet(); rerenderKeep(); },
+  fav: el => { const it = itemById(el.dataset.id); it.fav = !it.fav; save(); const q = ($('#pkSearch') || {}).value || ''; $('#sheetBody').innerHTML = moreSheet(); const i = $('#pkSearch'); if (i && q){ i.value = q; filterPick(q); } rerenderKeep(); },
   'goto-step': el => { if (curStep() === 'husstand') applyHousehold(); S.step = Number(el.dataset.i); save(); render(); },
   finish: () => {
     S.setupDone = true; S.lastPeriod = curPeriod().key; save();
@@ -3039,6 +3082,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const el = e.target, t = el.dataset.in; if (!t) return;
+  if (t === 'post-search'){ filterPick(el.value); return; }
   if (t === 'name'){ S.name = el.value.trim(); save(); return; }
   if (t === 'kid'){ const k = S.household.kids[Number(el.dataset.i)]; k[el.dataset.f] = el.value; save(); return; }
   if (t === 'billstart'){ S.billStart = S.billStart || {}; S.billStart[el.dataset.id] = parseAmount(el.value); save(); return; }
