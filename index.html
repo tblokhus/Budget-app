@@ -1061,6 +1061,23 @@ function bankSelect(it){
   if (!ch.some(c => c[0] === cur)) ch.push([cur, envName(cur)]);
   return `<select data-ch="item-bank" data-id="${it.id}" style="width:auto;max-width:100%;padding:5px 26px 5px 9px;font-size:14px">${ch.map(([k, l]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
 }
+function openBankInfo(k){
+  if (String(k).startsWith('inv:')) k = 'invest';
+  const b = bankAccounts().find(x => x.key === k); if (!b) return;
+  const rows = [];
+  b.items.forEach(i => rows.push({ic: i.ic || (i.kind === 'fixed' ? '🧾' : '🛒'), n: itemFull(i), m: monthly(i), sub: (i.kind === 'fixed' ? 'trækkes automatisk' : 'med knap') + ((i.freq || 'm') !== 'm' ? ` · ${kr(i.amount)} ${FREQ[i.freq] ? FREQ[i.freq].label : ''}` : ''), id: i.id}));
+  b.pots.forEach(d => { const m = dreamMonthly(d); let sub = d.isBuffer ? (bufferFull() ? 'fyldt – beløbet går nu til Opsparing' : `mål ${kr(d.target || 0)}`) : d.target ? `mål ${kr(d.target)}` : 'opsparing';
+    if (d.pot === 'opsparing' && bufferFull() && buffer() && buffer().monthly) sub = `${kr(d.monthly || 0)} + ${kr(buffer().monthly)} fra bufferen, som er fyldt`;
+    rows.push({ic: d.emoji || '🌱', n: d.name || 'Drøm', m, sub}); });
+  if (k === 'invest') S.invest.list.forEach(x => rows.push({ic: '📈', n: x.name || 'Investering', m: x.monthly || 0, sub: 'fast investering'}));
+  const tot = rows.reduce((x, r) => x + r.m, 0);
+  openSheet(`<div class="sh"><span class="ic">${b.icon}</span><div><b>${esc(b.name)}</b><div class="small muted">${kr(Math.round(tot))} om måneden</div></div></div>
+    <p class="small muted" style="margin:10px 0 6px">Det består overførslen af:</p>
+    <div class="card" style="padding:4px 14px">${rows.length ? rows.sort((x, y) => y.m - x.m).map(r => `<div class="between" style="padding:8px 0;gap:10px;border-top:1px solid var(--line)"><span class="small" style="min-width:0">${r.ic} <b>${esc(r.n)}</b><div class="tiny muted">${r.sub}</div></span><b class="small" style="white-space:nowrap">${kr(Math.round(r.m))}</b></div>`).join('') : '<p class="small muted">Intet endnu.</p>'}
+      <div class="between" style="padding:9px 0 6px;border-top:2px solid var(--line)"><span class="small"><b>I alt</b></span><b>${kr(Math.round(tot))}</b></div></div>
+    ${b.card ? '<p class="tiny muted">💳 Kortet sidder på denne konto.</p>' : ''}
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Luk</button>${k !== 'invest' ? '<button class="btn soft" data-act="move-posts">Flyt poster</button>' : ''}</div>`);
+}
 function openMovePosts(){
   const its = activeItems().filter(i => i.kind === 'fixed' || i.kind === 'var');
   const byB = {}; its.forEach(i => { (byB[itemBank(i)] = byB[itemBank(i)] || []).push(i); });
@@ -1206,13 +1223,14 @@ function bankHtml(where){
   <div class="card">
     <table class="plan">
       <tr><td><b>🏠 Lønkonto</b><div class="tiny muted">Den konto, du har nu. Her lander lønnen – og herfra sendes pengene videre.</div></td><td class="r muted small">findes</td></tr>
-      ${acc.map(b => `<tr><td><b>${b.icon} ${esc(b.name)}</b>${b.card ? ' <span class="pill">💳 kort</span>' : ''}<div class="tiny muted">${esc(b.what)}</div></td><td class="r">${b.key.startsWith('dream:') ? '' : `<button class="btn link tiny" style="padding:0" data-act="env-rename" data-k="${b.key}">✏️ ${b.custom ? 'Ret' : 'Omdøb'}</button>`}</td></tr>`).join('')}
+      ${acc.map(b => `<tr><td data-act="bank-info" data-k="${b.key}" style="cursor:pointer"><b>${b.icon} ${esc(b.name)}</b> <span class="muted">›</span>${b.card ? ' <span class="pill">💳 kort</span>' : ''}<div class="tiny muted">${esc(b.what)}</div></td><td class="r">${b.key.startsWith('dream:') ? '' : `<button class="btn link tiny" style="padding:0" data-act="env-rename" data-k="${b.key}">✏️ ${b.custom ? 'Ret' : 'Omdøb'}</button>`}</td></tr>`).join('')}
     </table>
   </div>
   <h2>3. Faste overførsler hver måned</h2>
   <div class="card">
+    <p class="tiny muted" style="margin:0 0 6px">Tryk på en linje for at se, hvad den består af.</p>
     <p class="small" style="margin:0 0 8px">Sæt dem op som <b>faste, automatiske overførsler</b> i netbanken – ${transferDay()}. Så flytter pengene sig selv, før du kan nå at bruge dem.</p>
-    <table class="plan">${tl.map(t => `<tr><td>Lønkonto → <b>${esc(t.name)}</b></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
+    <table class="plan">${tl.map(t => `<tr class="go" data-act="bank-info" data-k="${t.k}"><td>Lønkonto → <b>${esc(t.name)}</b></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
       <tr><td class="muted small">I alt hver måned</td><td class="r muted small">${kr(sum)}</td></tr></table>
     ${totals().rest >= 1 ? `<p class="tiny muted" style="margin:8px 0 0">Resten, ca. ${kr(Math.round(totals().rest))}, bliver stående på lønkontoen som luft.</p>` : ''}
   </div>
@@ -2675,7 +2693,7 @@ const ACT = {
       if (S.checklist[k] && t){ S.bankAck[tk] = t.amount; S.bankAck['_n:' + tk] = t.name; } else { delete S.bankAck[tk]; delete S.bankAck['_n:' + tk]; } }
     save(); rerenderKeep(); },
   'env-rename': el => openEnvRename(el.dataset.k),
-  'move-posts': openMovePosts, 'ca-new': () => openCustomAcc(null), 'ca-save': el => saveCustomAcc(el.dataset.k || null), 'ca-del': el => { closeSheet(); delCustomAcc(el.dataset.k); }, 'env-open': el => openEnv(el.dataset.k),
+  'move-posts': openMovePosts, 'bank-info': el => openBankInfo(el.dataset.k), 'ca-new': () => openCustomAcc(null), 'ca-save': el => saveCustomAcc(el.dataset.k || null), 'ca-del': el => { closeSheet(); delCustomAcc(el.dataset.k); }, 'env-open': el => openEnv(el.dataset.k),
   'feat-level': el => { S.features = {level: Number(el.dataset.v), on: {}}; save(); rerenderKeep(); toast(`${LEVELS[S.features.level].ic} ${LEVELS[S.features.level].name} er slået til.`); },
   'nudge-yes': el => { const k = el.dataset.k; S.features = S.features || {level: 1, on: {}}; if (k === 'full') S.features = {level: 3, on: {}}; else S.features.on = {...(S.features.on || {}), [k]: true}; save();
     const go = {bank: 'bank', report: 'rapport'}[k]; if (go){ UI.tab = go; render(); window.scrollTo(0, 0); } else rerenderKeep(); toast('Slået til. Du kan altid ændre det under Mere → Funktioner.'); },
