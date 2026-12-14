@@ -265,8 +265,8 @@ const ACCOUNTS = [
    desc:'Alt om bilen: lån, forsikring, brændstof og service samlet ét sted.'},
   {id:'boern', name:'Børn', icon:'🧸', kind:'mixed', fallback:'hverdag', card:true,
    desc:'Institution, tøj, aktiviteter og lommepenge.'},
-  {id:'pleje', name:'Personlig pleje', icon:'💅', kind:'mixed', fallback:'hverdag', card:true,
-   desc:'Frisør, negle, hudpleje og tandlæge.'},
+  {id:'pleje', name:'Personlig pleje', icon:'🧴', kind:'mixed', fallback:'hverdag', card:true,
+   desc:'Frisør, tandlæge, hudpleje og andet til krop og velvære.'},
   {id:'gaver', name:'Gaver', icon:'🎁', kind:'mixed', fallback:'tantfjas', card:false,
    desc:'Fødselsdage og jul. Læg lidt til side hver måned, så december ikke gør ondt.'},
 ];
@@ -311,12 +311,12 @@ const TEMPLATE = [
   T('andet','sulan','Tilbagebetaling af SU-lån',0,'m','regninger','fixed',false,'Tilbagebetalingen starter typisk et stykke tid efter endt uddannelse. Du får besked fra Udbetaling Danmark.'),
   T('hverdag','mad','Dagligvarer',2400,'m','hverdag','var',true,'Mad og drikke fra supermarkedet. Et realistisk beløb er bedre end et flot beløb.', {ic:'🛒'}),
   T('hverdag','husholdning','Rengøring og toiletartikler',200,'m','hverdag','var',true,'', {ic:'🧴'}),
-  T('hverdag','toej','Lommepenge',600,'m','hverdag','var',true,'Dine egne penge til alt det personlige: tøj, sko, hobby som strikkegarn, bøger og de ting, der ikke hører til andre poster.', {ic:'👛', person:'a1'}),
+  T('hverdag','toej','Lommepenge',600,'m','hverdag','var',true,'Dine egne penge til alt det personlige: tøj, sko, hobby, bøger og de ting, der ikke hører til andre poster.', {ic:'👛', person:'a1'}),
   T('hverdag','toej_a2','Lommepenge',600,'m','hverdag','var',true,'Den anden voksnes egne penge til tøj, sko og personlige ting.', {ic:'👛', person:'a2', cond:'two'}),
   T('hverdag','medicin','Medicin og apotek',100,'m','hverdag','var',false,'', {ic:'💊'}),
-  T('pleje','frisor','Frisør',350,'m','pleje','var',true,'Hvis du går hver anden måned til 700 kr., er det 350 kr. om måneden.', {ic:'✂️'}),
-  T('pleje','negle','Negle',300,'m','pleje','var',false,'', {ic:'💅'}),
-  T('pleje','hudpleje','Hudpleje og makeup',250,'m','pleje','var',true,'', {ic:'🪞'}),
+  T('pleje','frisor','Frisør',350,'m','pleje','var',true,'Hvis du går hver anden måned til 700 kr., er det 350 kr. om måneden. Klipper du dig selv, kan du sætte et lavere beløb.', {ic:'✂️'}),
+  T('pleje','negle','Negle og skønhed',300,'m','pleje','var',false,'Negle, vipper, bryn, massage o.l.', {ic:'💅'}),
+  T('pleje','hudpleje','Hudpleje og plejeprodukter',250,'m','pleje','var',true,'Creme, shampoo, deodorant, barbering, makeup, parfume – det du bruger på dig selv.', {ic:'🧴'}),
   T('pleje','tandlaege','Tandlæge',1200,'y','pleje','var',true,'Et eftersyn om året plus lidt ekstra.', {ic:'🦷'}),
   T('pleje','briller','Briller eller linser',1500,'y','pleje','var',false,'', {ic:'👓'}),
   T('dyr','dyrfoder','Foder og udstyr',300,'m','hverdag','var',true,'', {ic:'🐾', cond:'pet'}),
@@ -401,6 +401,8 @@ function migrate(d){
   const have = new Set((s.items || []).map(i => i.id));
   TEMPLATE.forEach(t => { if (!have.has(t.id)) s.items.push({...t, on: false}); });
   s.items.forEach(i => { const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.cond = t.cond; if (i.mStart === undefined && t.mStart) i.mStart = t.mStart; } });
+  const RENAME = {'Hudpleje og makeup': 'Hudpleje og plejeprodukter', 'Negle': 'Negle og skønhed'};
+  s.items.forEach(i => { if (RENAME[i.name]){ const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.name = t.name; i.ic = t.ic; i.info = t.info; } } });
   s.items.forEach(i => {
     if (i.person && i.name === 'Tøj og sko'){ if (i.person === 'a1' || i.person === 'a2'){ i.name = 'Lommepenge'; i.ic = '👛'; } else i.name = 'Forbrug'; }
   });
@@ -976,7 +978,7 @@ const TAGS = {
   hverdag: [TG('dagligvarer','Dagligvarer','🛒','mad'), TG('bager','Bager','🥐','mad'), TG('toilet','Toiletartikler','🧴','husholdning'), TG('rengoering','Rengøring','🧽','husholdning'), TG('apotek','Apotek','💊','medicin'), TG('hjem','Til hjemmet','🔨',null), TG('transport','Transport og billetter','🚌',null)],
   pet: [TG('dyr','Kæledyr','🐾','dyrfoder')],
   tantfjas: [TG('cafe','Café','☕','cafe'), TG('takeaway','Takeaway','🍜','takeaway'), TG('restaurant','Restaurant','🍽️','takeaway'), TG('oplevelser','Biograf og oplevelser','🎬','oplevelser'), TG('shopping','Shopping','🛍️','smaating'), TG('gaver','Gaver','🎁','gaver')],
-  pleje: [TG('frisor','Frisør','✂️','frisor'), TG('negle','Negle','💅','negle'), TG('hudpleje','Hudpleje og makeup','🪞','hudpleje'), TG('tandlaege','Tandlæge','🦷','tandlaege'), TG('traening','Træning','🏃',null)],
+  pleje: [TG('frisor','Frisør','✂️','frisor'), TG('hudpleje','Hudpleje og produkter','🧴','hudpleje'), TG('tandlaege','Tandlæge','🦷','tandlaege'), TG('negle','Negle og skønhed','💅','negle'), TG('briller','Briller og linser','👓','briller'), TG('traening','Træning','🏃',null)],
   lomme: [TG('toej','Tøj og sko','👕',null), TG('hobby','Hobby og garn','🧶',null), TG('boeger','Bøger og blade','📚',null), TG('accessories','Taske og accessories','👜',null), TG('elektronik','Elektronik og tilbehør','🎧',null), TG('andet','Andet personligt','✨',null)],
   kid: [TG('toej','Tøj og sko','👕',null), TG('fritid','Fritid','⚽',null), TG('skole','Skole og udflugt','🎒',null), TG('lomme','Lommepenge','🪙',null), TG('slik','Snacks og slik','🍬',null)],
   bil: [TG('braendstof','Brændstof/opladning','⛽','braendstof'), TG('parkering','Parkering','🅿️',null), TG('vask','Bilvask','🧽',null), TG('service','Service og dæk','🔧','service')],
@@ -1000,10 +1002,10 @@ function homeGroups(){
   activeItems().filter(it => it.kind === 'var' && it.person).forEach(it => {
     const kid = !['a1', 'a2'].includes(it.person);
     g.push({key: 'p:' + it.id, name: personName(it.person), sub: it.name, ic: it.ic, acc: accOf(it), item: it.id, tags: kid ? TAGS.kid : [], simple: !kid,
-      hint: 'Alt det personlige: tøj, sko, hobby og garn, bøger, en ny taske – alt det, der ikke hører til andre knapper.'});
+      hint: 'Alt det personlige: tøj, sko, hobby, bøger, en ny taske – alt det, der ikke hører til andre knapper.'});
   });
   const pl = activeItems().filter(it => it.kind === 'var' && it.g === 'pleje');
-  if (pl.length) g.push({key: 'pleje', name: 'Personlig pleje', ic: '💅', acc: accOf(pl[0]), tags: TAGS.pleje});
+  if (pl.length) g.push({key: 'pleje', name: 'Personlig pleje', ic: '🧴', acc: accOf(pl[0]), tags: TAGS.pleje.filter(t => !t.item || ['negle', 'briller'].indexOf(t.item) < 0 || pl.some(it => it.id === t.item))});
   g.push({key: 'diverse', name: 'Diverse', ic: '📦', acc: mad ? accOf(mad) : 'hverdag', tags: [], simple: true,
     hint: 'Det, der ikke passer andre steder: batterier, frimærker, et gebyr, en indsamling. Trækkes fra Hverdag.'});
   const br = ownItem('braendstof');
@@ -1023,7 +1025,7 @@ function postGroups(withFun){
   const mv = act.filter(isMonthlyVar);
   add('dagligvarer', 'Dagligvarer', '🛒', mv.filter(it => ['mad', 'husholdning', 'medicin', 'dyrfoder'].includes(it.id)));
   mv.filter(it => it.person).forEach(it => add('i:' + it.id, `${it.name} – ${personName(it.person)}`, it.ic || '👛', [it], personName(it.person)));
-  add('pleje', 'Personlig pleje', '💅', mv.filter(it => it.g === 'pleje'));
+  add('pleje', 'Personlig pleje', '🧴', mv.filter(it => it.g === 'pleje'));
   add('bil', 'Brændstof og opladning', '⛽', mv.filter(it => it.id === 'braendstof'));
   if (withFun) add('tantfjas', 'Fornøjelser', '☕', mv.filter(it => accOf(it) === 'tantfjas'));
   mv.filter(it => accOf(it) !== 'tantfjas').forEach(it => add('i:' + it.id, it.name, it.ic || '•', [it]));
@@ -1284,7 +1286,7 @@ function openGroup(k){
     ${G.simple ? `<p class="small muted" style="margin:12px 0 0">${G.hint}</p>` : `<div class="chips" id="chips">${chipsHtml(G)}</div>
     <div id="addTag"></div>
     <p class="tiny muted" style="margin:6px 0 0">Vælg hvad det var – så kan du senere se, hvor pengene går hen.</p>`}
-    <input id="note" placeholder="${G.simple ? 'Note (valgfri) – f.eks. strikkegarn' : 'Note (valgfri)'}" style="margin-top:10px" enterkeyhint="done">
+    <input id="note" placeholder="${G.simple ? 'Note (valgfri) – f.eks. en bog eller hobby' : 'Note (valgfri)'}" style="margin-top:10px" enterkeyhint="done">
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="group-save" data-g="${k}">Gem</button></div>`);
   $('#amt').focus();
 }
