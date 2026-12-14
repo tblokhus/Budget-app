@@ -1065,6 +1065,158 @@ function bankSelect(it){
   return `<select data-ch="item-bank" data-id="${it.id}" style="width:auto;max-width:100%;padding:5px 26px 5px 9px;font-size:14px">${ch.map(([k, l]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
 }
 /* ---------- indtast hvad der står på kontiene nu ---------- */
+/* ======================= EXCEL: EKSPORT OG IMPORT ======================= */
+function loadXLSX(){
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'xlsx.mini.min.js'; sc.onload = () => res(window.XLSX); sc.onerror = () => rej(new Error('Kunne ikke hente Excel-modulet')); document.head.appendChild(sc); });
+}
+const XF = {m: 'Måned', q: 'Kvartal', h: 'Halvår', y: 'År'};
+const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dec'];
+function xlCol(n){ let s = ''; n++; while (n > 0){ const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+function monthFormula(r, k, cA, cF, cG, cH){ return `IF(${cH}${r}<>"Ja",0,IF(${cF}${r}="Måned",${cA}${r},IF(MOD(${k}-${cG}${r},IF(${cF}${r}="Kvartal",3,IF(${cF}${r}="Halvår",6,12)))=0,${cA}${r},0)))`; }
+async function exportExcel(){
+  let X; try { X = await loadXLSX(); } catch (e){ toast('Excel-modulet kunne ikke hentes. Prøv igen med internet.'); return; }
+  const wb = X.utils.book_new();
+  /* --- Budget --- */
+  const H = ['ID', 'Post', 'Konto (betales fra)', 'Betales', 'Beløb', 'Hvor tit', 'Første måned', 'Aktiv', ...MON3, 'I alt', 'Pr. md'];
+  const rows = [['Mit budget – poster'], ['Ret beløb, hvor tit, første måned (1-12), konto, "Automatisk"/"Knap" og "Ja"/"Nej". Nye poster: tilføj en række uden ID. Upload filen igen i appen under Mere → Excel.'], [], H];
+  const ord = k => k === 'regninger' ? 0 : k === 'forbrug' ? 1 : 2;
+  const items = [...S.items].filter(i => condOk(i.cond)).sort((a, b) => (b.on - a.on) || (ord(itemBank(a)) - ord(itemBank(b))) || (itemBank(a) > itemBank(b) ? 1 : itemBank(a) < itemBank(b) ? -1 : 0));
+  items.forEach(i => rows.push([i.id, itemFull(i), envName(itemBank(i)), i.kind === 'fixed' ? 'Automatisk' : 'Knap', i.amount || 0, XF[i.freq || 'm'], i.mStart || 1, i.on ? 'Ja' : 'Nej']));
+  const ws = X.utils.aoa_to_sheet(rows);
+  const first = 5, last = first + items.length - 1;
+  for (let r = first; r <= last; r++){
+    for (let k = 1; k <= 12; k++) ws[xlCol(7 + k) + r] = {t: 'n', f: monthFormula(r, k, 'E', 'F', 'G', 'H')};
+    ws['U' + r] = {t: 'n', f: `SUM(I${r}:T${r})`}; ws['V' + r] = {t: 'n', f: `ROUND(U${r}/12,0)`};
+  }
+  const sr = last + 2; ws['B' + sr] = {t: 's', v: 'I alt'};
+  for (let c = 8; c <= 21; c++) ws[xlCol(c) + sr] = {t: 'n', f: `SUM(${xlCol(c)}${first}:${xlCol(c)}${last + 50})`};
+  ws['!ref'] = `A1:V${sr + 50}`; ws['!cols'] = [{wch: 8}, {wch: 34}, {wch: 18}, {wch: 11}, {wch: 10}, {wch: 9}, {wch: 8}, {wch: 6}, ...MON3.map(() => ({wch: 8})), {wch: 10}, {wch: 9}];
+  X.utils.book_append_sheet(wb, ws, 'Budget');
+  /* --- Indtægter --- */
+  const IH = ['ID', 'Indtægt', 'Beløb', 'Hvor tit', 'Første måned', 'Aktiv', ...MON3, 'I alt', 'Pr. md'];
+  const inc = S.income.filter(i => condOk(i.cond));
+  const ir = [['Indtægter efter skat'], [], IH]; inc.forEach(i => ir.push([i.id, i.name, i.amount || 0, XF[i.freq || 'm'], i.mStart || 1, i.on ? 'Ja' : 'Nej']));
+  const wi = X.utils.aoa_to_sheet(ir), i1 = 4, i2 = i1 + inc.length - 1;
+  for (let r = i1; r <= i2; r++){ for (let k = 1; k <= 12; k++) wi[xlCol(5 + k) + r] = {t: 'n', f: monthFormula(r, k, 'C', 'D', 'E', 'F')}; wi['S' + r] = {t: 'n', f: `SUM(G${r}:R${r})`}; wi['T' + r] = {t: 'n', f: `ROUND(S${r}/12,0)`}; }
+  wi['!ref'] = `A1:T${i2 + 30}`; wi['!cols'] = [{wch: 12}, {wch: 30}, {wch: 10}, {wch: 9}, {wch: 8}, {wch: 6}];
+  X.utils.book_append_sheet(wb, wi, 'Indtægter');
+  /* --- Opsparing --- */
+  const OH = ['ID', 'Navn', 'Pr. md', 'Står nu', 'Mål', 'Dato (ÅÅÅÅ-MM)', 'Aktiv', 'Bemærk'];
+  const pots = S.dreams.filter(d => d.isBuffer || d.pot || true);
+  const or = [['Opsparing, buffer og drømme'], ['For drømme med mål og dato regner appen selv beløbet pr. måned ud.'], OH];
+  pots.forEach(d => or.push([d.id, d.name || 'Drøm', Math.round(dreamMonthly(d)), d.saved || 0, d.target || 0, d.date || '', d.pot ? (d.on ? 'Ja' : 'Nej') : 'Ja', d.isBuffer ? 'Buffer' : d.pot ? 'Fast beløb' : d.fixed ? 'Fast beløb' : 'Beregnes ud fra mål og dato']));
+  if (S.invest && S.invest.on) S.invest.list.forEach(x => or.push(['inv:' + x.id, x.name || 'Investering', x.monthly || 0, '', '', '', 'Ja', 'Investering']));
+  const wo = X.utils.aoa_to_sheet(or); wo['!cols'] = [{wch: 12}, {wch: 26}, {wch: 9}, {wch: 10}, {wch: 10}, {wch: 14}, {wch: 6}, {wch: 26}];
+  X.utils.book_append_sheet(wb, wo, 'Opsparing');
+  /* --- Overblik --- */
+  const konti = [...new Set(items.filter(i => i.on).map(i => envName(itemBank(i))))];
+  const ov = [['Overblik pr. måned (opdateres, når du retter i Budget og Indtægter)'], [], ['', 'Pr. md']];
+  ov.push(['Indtægter', {f: `SUMIFS(Indtægter!T:T,Indtægter!F:F,"Ja")`}]);
+  konti.forEach(k => ov.push([k, {f: `SUMIFS(Budget!V:V,Budget!C:C,"${k.replace(/"/g, '')}",Budget!H:H,"Ja")`}]));
+  ov.push(['Opsparing og drømme', {f: `SUMIFS(Opsparing!C:C,Opsparing!G:G,"Ja")`}]);
+  const lr = ov.length; ov.push(['Til overs', {f: `B4-SUM(B5:B${lr})`}]);
+  const wv = X.utils.aoa_to_sheet(ov.map(r => r.map(c => c && c.f ? null : c)));
+  ov.forEach((r, ri) => r.forEach((c, ci) => { if (c && c.f) wv[xlCol(ci) + (ri + 1)] = {t: 'n', f: c.f}; }));
+  wv['!cols'] = [{wch: 26}, {wch: 12}];
+  X.utils.book_append_sheet(wb, wv, 'Overblik');
+  /* --- Registreringer --- */
+  const er = [['Dato', 'Post', 'Konto', 'Type', 'Beløb', 'Note']];
+  [...S.entries].sort((a, b) => a.ts - b.ts).forEach(e => { const l = entryLabel(e); er.push([iso(new Date(e.ts)), l.t, l.sub, e.type === 'expense' ? 'Udgift' : e.type === 'income' ? 'Penge ind' : 'Flyttet', e.type === 'expense' ? -e.amount : e.amount, e.note || '']); });
+  const we = X.utils.aoa_to_sheet(er); we['!cols'] = [{wch: 11}, {wch: 30}, {wch: 18}, {wch: 10}, {wch: 10}, {wch: 30}];
+  X.utils.book_append_sheet(wb, we, 'Registreringer');
+  X.writeFile(wb, `Mit budget ${iso(new Date())}.xlsx`);
+  toast('Excel-filen er hentet. Ret i den, og upload den igen her.');
+}
+const normT = v => String(v ?? '').trim().toLowerCase();
+function parseFreq(v){ const t = normT(v); if (!t) return null; if (/^(m|md|måned|månedlig|om måneden)/.test(t)) return 'm'; if (/^(q|kvt|kvartal|pr\. kvartal)/.test(t)) return 'q'; if (/^(h|halvår|hvert halve)/.test(t)) return 'h'; if (/^(y|år|årlig|om året)/.test(t)) return 'y'; return null; }
+const parseYes = v => { const t = normT(v); return t === 'ja' || t === 'j' || t === 'true' || t === '1' || t === 'x'; };
+function bankFromName(v){ const t = normT(v); if (!t) return null; const keys = ['forbrug', 'regninger', ...ITEM_SPLIT, 'buffer', 'opsparing', 'rejse', 'droemme', ...customPots().map(d => 'cu:' + d.id), ...customAccs().map(a => 'cu:' + a.id), ...realDreams().map(d => 'dream:' + d.id)]; return keys.find(k => normT(envName(k)) === t) || null; }
+function sheetRows(X, wb, name){ const ws = wb.Sheets[name] || wb.Sheets[Object.keys(wb.Sheets).find(n => normT(n) === normT(name))]; return ws ? X.utils.sheet_to_json(ws, {header: 1, raw: true, defval: ''}) : null; }
+function headerIdx(rows, must){ const i = rows.findIndex(r => must.every(m => r.some(c => normT(c) === m))); if (i < 0) return null; const map = {}; rows[i].forEach((c, j) => { map[normT(c)] = j; }); return {i, map}; }
+function planImport(X, wb){
+  const ch = [], warn = [];
+  const br = sheetRows(X, wb, 'Budget');
+  if (!br){ return {err: 'Filen har ikke en fane, der hedder "Budget". Brug en fil, der er eksporteret fra appen.'}; }
+  const h = headerIdx(br, ['post', 'beløb']); if (!h) return {err: 'Kunne ikke finde kolonnerne "Post" og "Beløb" i fanen Budget.'};
+  const c = n => h.map[n]; const get = (r, n) => c(n) === undefined ? '' : r[c(n)];
+  br.slice(h.i + 1).forEach((r, j) => {
+    const name = String(get(r, 'post') || '').trim(); if (!name || /^i alt$/i.test(name)) return;
+    const id = String(get(r, 'id') || '').trim(), it = id ? itemById(id) : S.items.find(x => normT(x.name) === normT(name) || normT(itemFull(x)) === normT(name)) || null;
+    const amount = parseAmount(get(r, 'beløb')), freq = parseFreq(get(r, 'hvor tit')), ms = Number(get(r, 'første måned')) || null, on = get(r, 'aktiv') === '' ? true : parseYes(get(r, 'aktiv'));
+    const kindT = normT(get(r, 'betales')), kind = kindT.startsWith('auto') ? 'fixed' : kindT.startsWith('knap') ? 'var' : null;
+    const kontoV = get(r, 'konto (betales fra)'), bank = bankFromName(kontoV);
+    if (kontoV && !bank) warn.push(`Kontoen "${kontoV}" kendes ikke (${name}) – den er ikke ændret.`);
+    if (it){
+      const d = {};
+      if (name !== itemFull(it) && name !== it.name) d.name = name;
+      if (Math.round(amount) !== Math.round(it.amount || 0)) d.amount = amount;
+      if (freq && freq !== (it.freq || 'm')) d.freq = freq;
+      if (ms && ms >= 1 && ms <= 12 && ms !== (it.mStart || 1) && (freq || it.freq) !== 'm') d.mStart = ms;
+      if (on !== !!it.on) d.on = on;
+      if (kind && kind !== it.kind) d.kind = kind;
+      if (bank && bank !== itemBank(it)) d.bank = bank;
+      if (Object.keys(d).length) ch.push({type: 'item', id: it.id, d, label: itemFull(it)});
+    } else if (id && !it) warn.push(`Ukendt ID "${id}" (${name}) – rækken er sprunget over.`);
+    else if (amount > 0 || on) ch.push({type: 'new', d: {name, amount, freq: freq || 'm', mStart: ms || new Date().getMonth() + 1, on, kind: kind || 'fixed', bank}, label: name});
+  });
+  const ir = sheetRows(X, wb, 'Indtægter');
+  if (ir){ const hi = headerIdx(ir, ['indtægt', 'beløb']); if (hi) ir.slice(hi.i + 1).forEach(r => {
+    const g = n => hi.map[n] === undefined ? '' : r[hi.map[n]]; const name = String(g('indtægt') || '').trim(); if (!name) return;
+    const id = String(g('id') || '').trim(), inc = id ? S.income.find(x => x.id === id) : null, amount = parseAmount(g('beløb')), freq = parseFreq(g('hvor tit')), on = g('aktiv') === '' ? true : parseYes(g('aktiv'));
+    if (inc){ const d = {}; if (Math.round(amount) !== Math.round(inc.amount || 0)) d.amount = amount; if (freq && freq !== (inc.freq || 'm')) d.freq = freq; if (on !== !!inc.on) d.on = on; if (name !== inc.name) d.name = name; if (Object.keys(d).length) ch.push({type: 'inc', id, d, label: inc.name}); }
+    else if (!id && amount > 0) ch.push({type: 'incnew', d: {name, amount, freq: freq || 'm', on}, label: name}); }); }
+  const orr = sheetRows(X, wb, 'Opsparing');
+  if (orr){ const ho = headerIdx(orr, ['navn', 'pr. md']); if (ho) orr.slice(ho.i + 1).forEach(r => {
+    const g = n => ho.map[n] === undefined ? '' : r[ho.map[n]]; const id = String(g('id') || '').trim(); if (!id) return;
+    if (id.startsWith('inv:')){ const x = (S.invest.list || []).find(y => 'inv:' + y.id === id), m = parseAmount(g('pr. md')); if (x && Math.round(m) !== Math.round(x.monthly || 0)) ch.push({type: 'inv', id: x.id, d: {monthly: m}, label: x.name}); return; }
+    const dd = dreamById(id); if (!dd) return; const d = {};
+    const saved = parseAmount(g('står nu')), target = parseAmount(g('mål')), date = String(g('dato (åååå-mm)') || '').trim(), m = parseAmount(g('pr. md')), on = parseYes(g('aktiv'));
+    if (Math.round(saved) !== Math.round(dd.saved || 0)) d.saved = saved;
+    if ((dd.isBuffer || !dd.pot) && Math.round(target) !== Math.round(dd.target || 0)) d.target = target;
+    if (!dd.pot && !dd.isBuffer && !dd.fixed && /^\d{4}-\d{2}$/.test(date) && date !== dd.date) d.date = date;
+    if ((dd.isBuffer || dd.pot || dd.fixed) && Math.round(m) !== Math.round(dd.monthly || 0) && !(dd.pot === 'opsparing' && bufferFull())) d.monthly = m;
+    if (dd.pot && on !== !!dd.on) d.on = on;
+    if (Object.keys(d).length) ch.push({type: 'dream', id, d, label: dd.name}); }); }
+  return {ch, warn};
+}
+const FN = {name: 'navn', amount: 'beløb', freq: 'hvor tit', mStart: 'første måned', on: 'aktiv', kind: 'betales', bank: 'konto', saved: 'står nu', target: 'mål', date: 'dato', monthly: 'pr. md'};
+function fmtVal(k, v){ if (k === 'amount' || k === 'saved' || k === 'target' || k === 'monthly') return kr(v); if (k === 'freq') return FREQ[v].label; if (k === 'on') return v ? 'til' : 'fra'; if (k === 'kind') return v === 'fixed' ? 'automatisk' : 'med knap'; if (k === 'bank') return envName(v); if (k === 'mStart') return MONTHS[v - 1]; return v; }
+function openImport(){
+  openSheet(`<h3>📥 Upload budget fra Excel</h3>
+    <p class="small muted">Vælg en Excel-fil, du har eksporteret fra appen og rettet i. Du ser alle ændringer, før noget bliver gemt.</p>
+    <input type="file" id="xlFile" accept=".xlsx,.xls,.csv" style="margin:8px 0">
+    <div id="xlOut"></div>
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Luk</button></div>`, true);
+}
+async function readImport(file){
+  const out = $('#xlOut'); out.innerHTML = '<p class="small muted">Læser filen …</p>';
+  let X; try { X = await loadXLSX(); } catch (e){ out.innerHTML = '<p class="small" style="color:var(--warm)">Excel-modulet kunne ikke hentes.</p>'; return; }
+  let wb; try { wb = X.read(await file.arrayBuffer(), {type: 'array'}); } catch (e){ out.innerHTML = '<p class="small" style="color:var(--warm)">Filen kunne ikke læses. Er det en Excel-fil?</p>'; return; }
+  const plan = planImport(X, wb);
+  if (plan.err){ out.innerHTML = `<div class="card amber small"><p style="margin:0">${esc(plan.err)}</p></div>`; return; }
+  UI.imp = plan.ch;
+  out.innerHTML = `${plan.ch.length ? `<div class="card" style="padding:4px 14px">${plan.ch.map((c, n) => `<div class="between" style="padding:8px 0;gap:10px;border-top:1px solid var(--line);align-items:flex-start"><span class="small" style="min-width:0"><b>${c.type === 'new' || c.type === 'incnew' ? '＋ ' : ''}${esc(c.label)}</b><div class="tiny muted">${c.type === 'new' ? `ny post · ${kr(c.d.amount)} ${FREQ[c.d.freq].label} · ${c.d.kind === 'fixed' ? 'automatisk' : 'med knap'}${c.d.bank ? ' · ' + esc(envName(c.d.bank)) : ''}` : c.type === 'incnew' ? `ny indtægt · ${kr(c.d.amount)} ${FREQ[c.d.freq].label}` : Object.entries(c.d).map(([k, v]) => `${FN[k] || k}: ${esc(String(fmtVal(k, v)))}`).join(' · ')}</div></span><label class="tog"><input type="checkbox" data-imp="${n}" checked><span></span></label></div>`).join('')}</div>` : '<div class="card soft small"><p style="margin:0">Ingen ændringer – filen passer med appen. 🌿</p></div>'}
+    ${plan.warn.length ? `<div class="card amber tiny"><p style="margin:0">${plan.warn.map(esc).join('<br>')}</p></div>` : ''}
+    ${plan.ch.length ? `<button class="btn block" data-act="imp-apply">Gem ${plan.ch.length} ${plan.ch.length === 1 ? 'ændring' : 'ændringer'}</button>` : ''}`;
+}
+function applyImport(){
+  const sel = [...document.querySelectorAll('[data-imp]')].filter(i => i.checked).map(i => UI.imp[Number(i.dataset.imp)]);
+  sel.forEach(c => {
+    if (c.type === 'item'){ const it = itemById(c.id); if (!it) return; const d = c.d;
+      if (d.name !== undefined){ it.name = d.name; } if (d.amount !== undefined){ it.amount = d.amount; it.touched = true; }
+      if (d.freq) it.freq = d.freq; if (d.mStart) it.mStart = d.mStart; if (d.on !== undefined){ it.on = d.on; it._set = true; }
+      if (d.kind){ it.kind = d.kind; if (d.kind === 'var'){ if (!ACC[it.acc] || ['regninger', 'buffer', 'droemme', 'invest', 'rejse', 'opsparing'].includes(it.acc)) it.acc = 'hverdag'; it.fav = true; } else it.fav = false; }
+      if (d.bank) setItemBank(it, d.bank); }
+    else if (c.type === 'new'){ const d = c.d, it = {id: 'c' + uid(), g: 'andet', name: d.name, amount: d.amount, freq: d.freq, mStart: d.mStart, acc: d.kind === 'var' ? 'hverdag' : 'regninger', kind: d.kind, on: d.on, info: '', custom: true, touched: true, fav: d.kind === 'var'}; S.items.push(it); if (d.bank) setItemBank(it, d.bank); }
+    else if (c.type === 'inc'){ const inc = S.income.find(x => x.id === c.id); if (inc) Object.assign(inc, c.d); }
+    else if (c.type === 'incnew') S.income.push({id: 'i' + uid(), name: c.d.name, amount: c.d.amount, freq: c.d.freq, on: c.d.on, custom: true});
+    else if (c.type === 'dream'){ const dd = dreamById(c.id); if (dd) Object.assign(dd, c.d); }
+    else if (c.type === 'inv'){ const x = S.invest.list.find(y => y.id === c.id); if (x) x.monthly = c.d.monthly; }
+  });
+  reassignAccounts(); save(); closeSheet(); render(); UI.imp = null;
+  toast(`${sel.length} ${sel.length === 1 ? 'ændring' : 'ændringer'} fra Excel er gemt.${transferChanges().length ? ' Husk at rette de faste overførsler – se forsiden.' : ''}`, null, 7000);
+}
 function openBalances(){
   const defs = reconDefs(), lk = S.lonkonto;
   const val = b => { const v = reconExpected(b); return v === null ? '' : v; };
@@ -1832,6 +1984,7 @@ function vMore(){
     ${feat('report') ? `<div class="li" data-act="tab" data-tab="rapport"><div class="ic">📊</div><div class="grow">Månedsrapport<div class="tiny muted">Statistik og feedback for hver måned</div></div>›</div>` : ''}
     ${feat('tools') ? `<div class="li" data-act="tab" data-tab="aar"><div class="ic">📅</div><div class="grow">Årsoverblik<div class="tiny muted">Hvornår kommer de store regninger?</div></div>›</div>` : ''}
     ${feat('tools') ? `<div class="li" data-act="tab" data-tab="juster"><div class="ic">🎯</div><div class="grow">Justér efter virkeligheden<div class="tiny muted">Sammenlign budget med det, du faktisk brugte</div></div>›</div>` : ''}
+    <div class="li" data-act="xl-menu"><div class="ic">📊</div><div class="grow">Excel<div class="tiny muted">Hent budgettet som Excel – ret det – og upload det igen</div></div>›</div>
     <div class="li" data-act="tab" data-tab="backup"><div class="ic">☁️</div><div class="grow">Backup og ny telefon<div class="tiny muted">${c ? 'Automatisk backup er slået til' : 'Ingen automatisk backup'}</div></div>›</div>
   </div>
   <div class="card">
@@ -2741,6 +2894,8 @@ const ACT = {
       if (S.checklist[k] && t){ S.bankAck[tk] = t.amount; S.bankAck['_n:' + tk] = t.name; } else { delete S.bankAck[tk]; delete S.bankAck['_n:' + tk]; } }
     save(); rerenderKeep(); },
   'env-rename': el => openEnvRename(el.dataset.k),
+  'xl-menu': () => openSheet(`<h3>📊 Excel</h3><p class="small muted">Arbejd med budgettet i Excel eller Numbers. Hent filen, ret beløb, konti og poster, og upload den igen. Du ser alle ændringer, før de bliver gemt.</p><button class="btn block" data-act="xl-export">📤 Hent budget som Excel</button><button class="btn soft block" style="margin-top:8px" data-act="xl-import">📥 Upload rettet Excel-fil</button><p class="tiny muted">Filen indeholder fanerne Budget, Indtægter, Opsparing, Overblik og Registreringer. Dine tal forlader ikke telefonen.</p><button class="btn ghost mt" data-act="sheet-close">Luk</button>`),
+  'xl-export': exportExcel, 'xl-import': openImport, 'imp-apply': applyImport,
   'move-posts': openMovePosts, 'bal-open': openBalances, 'bal-save': saveBalances, 'bank-info': el => openBankInfo(el.dataset.k), 'ca-new': () => openCustomAcc(null), 'ca-save': el => saveCustomAcc(el.dataset.k || null), 'ca-del': el => { closeSheet(); delCustomAcc(el.dataset.k); }, 'env-open': el => openEnv(el.dataset.k),
   'feat-level': el => { S.features = {level: Number(el.dataset.v), on: {}}; save(); rerenderKeep(); toast(`${LEVELS[S.features.level].ic} ${LEVELS[S.features.level].name} er slået til.`); },
   'nudge-yes': el => { const k = el.dataset.k; S.features = S.features || {level: 1, on: {}}; if (k === 'full') S.features = {level: 3, on: {}}; else S.features.on = {...(S.features.on || {}), [k]: true}; save();
@@ -2811,7 +2966,7 @@ document.addEventListener('input', e => {
   if (t === 'dream'){ const d = dreamById(el.dataset.id); const f = el.dataset.f; d[f] = f === 'name' ? el.value : parseAmount(el.value); save(); const s = $('#dsub-' + d.id); if (s) s.innerHTML = dreamSub(d); refreshAvail(); return; }
 });
 document.addEventListener('input', e => { if (['gB','gP','gK'].includes(e.target.id)) updateGross(); });
-document.addEventListener('change', e => { if (e.target.id === 'caType'){ const b = $('#caSave'); if (b) b.hidden = e.target.value !== 'save'; } });
+document.addEventListener('change', e => { if (e.target.id === 'xlFile' && e.target.files[0]) readImport(e.target.files[0]); if (e.target.id === 'caType'){ const b = $('#caSave'); if (b) b.hidden = e.target.value !== 'save'; } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.qrecon){ e.preventDefault(); quickRecon(); } });
 document.addEventListener('input', e => { if (e.target.id === 'tdAmt'){ const b = document.querySelector('[data-act="todream-save"]'); if (b) updateTdInfo(b.dataset.id); } });
 document.addEventListener('change', e => {
