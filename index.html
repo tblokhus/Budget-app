@@ -251,8 +251,8 @@ function dueMonths(it){
 
 /* ---------- konti ---------- */
 const ACCOUNTS = [
-  {id:'regninger', name:'Regninger', icon:'🏠', kind:'fixed', core:true, card:false,
-   desc:'Husleje, el, forsikringer og abonnementer. Pengene står klar, når regningerne kommer.'},
+  {id:'regninger', name:'Budgetkonto', icon:'🧾', kind:'fixed', core:true, card:false,
+   desc:'Til de faste regninger: husleje, el, forsikringer og abonnementer. Kaldes også regningskonto. Pengene står klar, når regningerne kommer.'},
   {id:'hverdag', name:'Hverdag', icon:'🛒', kind:'var', core:true, card:true,
    desc:'Mad og det, du køber løbende i hverdagen.'},
   {id:'tantfjas', name:'Fornøjelser', icon:'☕', kind:'var', core:true, card:true,
@@ -916,7 +916,7 @@ function bankAccounts(){
   if (mode === 'each') return plan.map(p => ({key: p.a.id, name: p.a.name, icon: p.a.icon, amount: R(p.amount), what: p.what, card: p.card, fixed: p.fixed, varIds: ['buffer', 'droemme', 'invest', 'regninger'].includes(p.a.id) ? [] : [p.a.id]}));
   const out = [], by = {};
   const put = (key, name, icon, card, what) => by[key] || (by[key] = out[out.push({key, name, icon, amount: 0, card, what, parts: [], fixed: [], varIds: []}) - 1]);
-  put('regninger', 'Regninger', '🧾', false, '');
+  put('regninger', ACC.regninger.name, '🧾', false, '');
   put('forbrug', 'Forbrug', '💳', true, '');
   if (mode === 2) put('tantfjas', 'Fornøjelser', '☕', true, '');
   plan.forEach(p => {
@@ -926,7 +926,7 @@ function bankAccounts(){
     if (fx > 0.5){ const r = by.regninger; r.amount += fx; r.fixed.push(...p.fixed); if (!r.parts.includes(p.a.name)) r.parts.push(p.a.name); }
     if (vr > 0.5){ const c = mode === 2 && id === 'tantfjas' ? by.tantfjas : by.forbrug; c.amount += vr; c.parts.push(p.a.name); c.varIds.push(id); }
   });
-  by.regninger.what = 'Alle faste regninger' + (by.regninger.parts.length > 1 ? ` (også de faste dele af ${by.regninger.parts.filter(x => x !== 'Regninger').join(', ')})` : '');
+  by.regninger.what = 'Alle faste regninger' + (by.regninger.parts.length > 1 ? ` (også de faste dele af ${by.regninger.parts.filter(x => x !== ACC.regninger.name).join(', ')})` : '');
   by.forbrug.what = `Dit betalingskort og MobilePay. Dækker ${by.forbrug.parts.join(', ')} – appen holder styr på, hvad der er til hvad.`;
   if (by.tantfjas) by.tantfjas.what = 'Kort nr. 2 – kun til fornøjelser. Når den er tom, er den tom.';
   return out.filter(b => b.amount >= 1).map(b => ({...b, amount: R(b.amount)}));
@@ -993,7 +993,7 @@ function bankHtml(where){
       <tr><td class="muted small">I alt hver måned</td><td class="r muted small">${kr(sum)}</td></tr></table>
     ${totals().rest >= 1 ? `<p class="tiny muted" style="margin:8px 0 0">Resten, ca. ${kr(Math.round(totals().rest))}, bliver stående på lønkontoen som luft.</p>` : ''}
   </div>
-  ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på Regninger, så sæt gerne et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
+  ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på budgetkontoen, så sæt gerne et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
   <h2>4. Tjekliste <span class="pill ${done === cl.length ? 'ok' : ''}">${done} af ${cl.length}</span></h2>
   <div class="card">${cl.map(c => `<div class="chk ${S.checklist[c.k] ? 'done' : ''}" data-act="chk" data-k="${c.k}"><div class="box">${S.checklist[c.k] ? '✓' : ''}</div><div class="t small">${c.t}</div></div>`).join('')}</div>
   <p class="tiny muted">Du behøver ikke gøre det hele i dag. Appen husker, hvad du har krydset af – og siger til, hvis beløbene skal rettes, når du ændrer budgettet.</p>`;
