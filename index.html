@@ -518,6 +518,9 @@ const dreamById = id => S.dreams.find(d => d.id === id);
 const buffer = () => S.dreams.find(d => d.isBuffer);
 const realDreams = () => S.dreams.filter(d => !d.isBuffer && !d.pot);
 const pot = id => S.dreams.find(d => d.pot === id);
+const customPots = () => S.dreams.filter(d => d.pot === 'custom');
+const customAccs = () => S.customAcc || [];
+const customByKey = k => { const id = String(k).slice(3); return customPots().find(d => d.id === id) || customAccs().find(a => a.id === id); };
 const potOn = id => { const d = pot(id); return !!(d && d.on); };
 const bufferFull = () => { const b = buffer(); return !!(b && b.target > 0 && (b.saved || 0) >= b.target); };
 const savingDreams = () => S.dreams.filter(d => d.isBuffer || !d.pot || d.on);
@@ -530,6 +533,7 @@ function monthsUntil(ym){
 }
 function dreamMonthly(d){
   if (d.pot === 'rejse') return d.on ? (d.monthly || 0) : 0;
+  if (d.pot === 'custom'){ if (!d.on) return 0; if (d.target > 0 && (d.saved || 0) >= d.target) return 0; return d.monthly || 0; }
   if (d.pot === 'opsparing'){ if (!d.on) return 0; const b = buffer(); return (d.monthly || 0) + (b && bufferFull() ? (b.monthly || 0) : 0); }
   if (d.fixed) return d.monthly || 0;
   if ((d.saved || 0) >= (d.target || 0)) return 0;
@@ -543,7 +547,7 @@ function totals(){
   per.buffer = dreamMonthly(buffer() || {});
   per.droemme = realDreams().reduce((s, d) => s + dreamMonthly(d), 0);
   per.rejse = pot('rejse') ? dreamMonthly(pot('rejse')) : 0;
-  per.opsparing = pot('opsparing') ? dreamMonthly(pot('opsparing')) : 0;
+  per.opsparing = (pot('opsparing') ? dreamMonthly(pot('opsparing')) : 0) + customPots().reduce((x, d) => x + dreamMonthly(d), 0);
   per.invest = S.invest && S.invest.on ? S.invest.list.reduce((a, x) => a + (x.monthly || 0), 0) : 0;
   const out = Object.values(per).reduce((a, b) => a + b, 0);
   return {inc, per, out, rest: inc - out};
@@ -980,9 +984,45 @@ const SAVE_SPLIT = ['rejse', 'droemme'];
 const SPLITTABLE = [...ITEM_SPLIT, ...SAVE_SPLIT];
 const isOwn = id => !!(S.bankSplit || {})[id];
 const hasOwnCard = id => isOwn(id) && !!(S.bankCard || {})[id];
-const envName = k => (S.envNames || {})[k] || (k === 'forbrug' ? 'Forbrug' : ACC[k] ? ACC[k].name : k);
+const envName = k => { if (String(k).startsWith('cu:')){ const c = customByKey(k); return c ? c.name : 'Egen konto'; } return (S.envNames || {})[k] || (k === 'forbrug' ? 'Forbrug' : ACC[k] ? ACC[k].name : k); };
+const bankHasCard = k => k === 'forbrug' || hasOwnCard(k) || (String(k).startsWith('cu:') && (customByKey(k) || {}).type === 'spend');
 function applyEnvNames(){ Object.entries(S.envNames || {}).forEach(([k, v]) => { if (!v) return; if (ACC[k]) ACC[k].name = v; const d = pot(k); if (d) d.name = v; if (k === 'buffer' && buffer()) buffer().name = v; }); }
+const ACC_ICONS = ['✈️', '🏖️', '🏡', '🎄', '🐶', '🎓', '🛋️', '💍', '⛵', '🚲', '🏦', '💰'];
+function openCustomAcc(k){
+  const c = k ? customByKey(k) : null, isPot = c && c.pot === 'custom', type = c ? (isPot ? 'save' : c.type) : 'save';
+  openSheet(`<h3>${c ? 'Ret konto' : 'Opret egen konto'}</h3>
+    <p class="small muted">${c ? '' : 'F.eks. en feriekonto, en konto til hunden eller til julen. Brug gerne samme navn som i banken.'}</p>
+    <div class="row"><select id="caIcon" style="width:72px;font-size:22px;padding:6px 24px 6px 10px">${ACC_ICONS.map(e => `<option ${e === (c ? (c.emoji || c.icon) : '✈️') ? 'selected' : ''}>${e}</option>`).join('')}</select>
+    <input class="grow" id="caName" value="${esc(c ? c.name : '')}" placeholder="F.eks. Ferie" maxlength="30"></div>
+    <label class="f">Hvad bruger du den til?</label>
+    <select id="caType" ${c ? 'disabled' : ''}><option value="save" ${type === 'save' ? 'selected' : ''}>Opsparing (f.eks. ferie)</option><option value="bills" ${type === 'bills' ? 'selected' : ''}>Faste regninger</option><option value="spend" ${type === 'spend' ? 'selected' : ''}>Forbrug med eget kort</option></select>
+    <div id="caSave" ${type === 'save' ? '' : 'hidden'}>
+      <div class="row"><div class="grow"><label class="f">Pr. måned</label><input id="caMonthly" inputmode="decimal" value="${isPot ? (c.monthly || '') : ''}" placeholder="F.eks. 1.000 kr."></div>
+      <div class="grow"><label class="f">Står der nu</label><input id="caSaved" inputmode="decimal" value="${isPot ? (c.saved || '') : ''}" placeholder="0 kr."></div></div>
+      <label class="f">Mål (valgfrit)</label><input id="caTarget" inputmode="decimal" value="${isPot && c.target ? c.target : ''}" placeholder="F.eks. 15.000 kr. til sommerferien">
+    </div>
+    <p class="tiny muted">Bagefter kan du vælge, hvilke poster der betales herfra, under "Vælg selv, hvilken konto der betaler hvad".</p>
+    <div class="btns">${c ? `<button class="btn ghost" style="color:var(--warm)" data-act="ca-del" data-k="${k}">Slet</button>` : '<button class="btn ghost" data-act="sheet-close">Annullér</button>'}<button class="btn" data-act="ca-save" data-k="${k || ''}">${c ? 'Gem' : 'Opret'}</button></div>`);
+  setTimeout(() => { const i = $('#caName'); if (i && !c) i.focus(); }, 50);
+}
+function saveCustomAcc(k){
+  const name = $('#caName').value.trim(); if (!name){ $('#caName').focus(); return; }
+  const icon = $('#caIcon').value, type = $('#caType').value;
+  if (k){ const c = customByKey(k); if (!c) return; c.name = name; if (c.pot){ c.emoji = icon; c.monthly = parseAmount($('#caMonthly').value); c.saved = parseAmount($('#caSaved').value); c.target = parseAmount($('#caTarget').value); } else c.icon = icon; }
+  else if (type === 'save') S.dreams.push({id: 'cu' + uid(), pot: 'custom', name, emoji: icon, monthly: parseAmount($('#caMonthly').value), saved: parseAmount($('#caSaved').value), target: parseAmount($('#caTarget').value), on: true});
+  else { S.customAcc = S.customAcc || []; S.customAcc.push({id: 'ca' + uid(), name, icon, type}); }
+  save(); closeSheet(); rerenderKeep(); toast(k ? 'Kontoen er gemt.' : `${esc(name)} er oprettet. Den står nu i din bankplan.`);
+}
+function delCustomAcc(k){
+  const c = customByKey(k); if (!c) return;
+  askConfirm(`Slet kontoen <b>${esc(c.name)}</b> i appen? Poster, der betales herfra, flytter tilbage til deres normale konto.${c.pot && c.saved ? ` Der står ${kr(c.saved)} – husk at flytte pengene i banken.` : ''}`, 'Slet', () => {
+    if (c.pot) S.dreams = S.dreams.filter(d => d !== c); else S.customAcc = customAccs().filter(a => a !== c);
+    S.items.forEach(i => { if (i.bank === k){ delete i.bank; delete i.bankSince; } });
+    save(); rerenderKeep(); toast('Kontoen er slettet.');
+  });
+}
 function openEnvRename(k){
+  if (String(k).startsWith('cu:')) return openCustomAcc(k);
   openSheet(`<h3>Omdøb konto</h3><p class="small muted">Brug det navn, kontoen har i din bank – så er det let at finde rundt.</p>
     <input id="envNm" value="${esc(envName(k))}" maxlength="30">
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="env-rename-save" data-k="${k}">Gem</button></div>`);
@@ -992,10 +1032,11 @@ function bankTargetFixed(acc){ return ['buffer', 'droemme', 'invest', 'rejse', '
 function cardBank(acc){ return ITEM_SPLIT.includes(acc) && hasOwnCard(acc) ? acc : 'forbrug'; }
 /* månedlige køb betales med kortet; sjældne udgifter (tandlæge, service) ligger i konvolutten, hvis den findes */
 const SAVE_KEYS = ['buffer', 'opsparing', 'rejse', 'droemme'];
-const isSaveBank = k => SAVE_KEYS.includes(k) || String(k).startsWith('dream:');
+const isSaveBank = k => SAVE_KEYS.includes(k) || String(k).startsWith('dream:') || (String(k).startsWith('cu:') && !!customPots().find(d => d.id === String(k).slice(3)));
 function resolveBank(k){
   if (!k) return null;
   if (k === 'regninger' || k === 'forbrug' || k === 'opsparing') return k;
+  if (k.startsWith('cu:')) return customByKey(k) ? k : null;
   if (k === 'buffer') return buffer() ? k : null;
   if (ITEM_SPLIT.includes(k)) return isOwn(k) && accEnabled(k) ? k : null;
   if (k === 'rejse') return potOn('rejse') ? (isOwn('rejse') ? 'rejse' : 'opsparing') : null;
@@ -1011,6 +1052,7 @@ function bankChoices(){
   if (buffer()) out.push(['buffer', '🛟 ' + envName('buffer')]);
   out.push(['opsparing', '💰 ' + envName('opsparing')]);
   if (potOn('rejse') && isOwn('rejse')) out.push(['rejse', '✈️ ' + envName('rejse')]);
+  customAccs().forEach(a => out.push(['cu:' + a.id, (a.icon || '🏦') + ' ' + a.name])); customPots().forEach(d => out.push(['cu:' + d.id, (d.emoji || '🏦') + ' ' + d.name]));
   if (isOwn('droemme')){ if (S.dreamSplit) realDreams().forEach(d => out.push(['dream:' + d.id, (d.emoji || '🌱') + ' ' + (d.name || 'Drøm')])); else if (realDreams().length) out.push(['droemme', '✨ ' + envName('droemme')]); }
   return out;
 }
@@ -1067,12 +1109,14 @@ function bankAccounts(){
   put('regninger', envName('regninger'), '🧾');
   const fb = put('forbrug', envName('forbrug'), '💳'); fb.card = true;
   ITEM_SPLIT.filter(id => isOwn(id) && accEnabled(id)).forEach(id => { const b = put(id, envName(id), ACC[id].icon); b.card = hasOwnCard(id); });
+  customAccs().forEach(a => { const b = put('cu:' + a.id, a.name, a.icon || '🏦'); b.card = a.type === 'spend'; b.custom = true; });
   activeItems().forEach(it => { const k = itemBank(it), b = by[k] || put(k, envName(k), ACC[k] ? ACC[k].icon : '•'); b.amount += monthly(it); b.items.push(it); if (it.kind === 'fixed') b.fixed.push(it); });
   varAccounts().forEach(a => { const b = by[cardBank(a.id)]; if (b && !b.varIds.includes(a.id)) b.varIds.push(a.id); });
   const addPot = (k, d, name, icon) => { const b = by[k] || put(k, name, icon); b.amount += dreamMonthly(d); b.pots.push(d); };
   const bf = buffer(); if (bf) addPot('buffer', bf, envName('buffer'), '🛟');
   if (potOn('rejse')) addPot(savingBank('rejse'), pot('rejse'), envName(savingBank('rejse')), isOwn('rejse') ? '✈️' : '💰');
   if (potOn('opsparing')) addPot('opsparing', pot('opsparing'), envName('opsparing'), '💰');
+  customPots().filter(d => d.on).forEach(d => { addPot('cu:' + d.id, d, d.name, d.emoji || '🏦'); by['cu:' + d.id].custom = true; });
   realDreams().filter(d => dreamMonthly(d) > 0 || (d.saved || 0) > 0).forEach(d => { const k = savingBank('dream', d); addPot(k, d, k.startsWith('dream:') ? (d.name || 'Drøm') : envName(k), k.startsWith('dream:') ? (d.emoji || '🌱') : k === 'opsparing' ? '💰' : '✨'); });
   if (S.invest && S.invest.on){ const t = S.invest.list.reduce((a, x) => a + (x.monthly || 0), 0); if (t > 0){ const b = put('invest', envName('invest'), '📈'); b.amount = t; b.what = S.invest.list.map(x => `${x.name || 'Investering'} (${kr(x.monthly)})`).join(', '); } }
   /* forklaringer */
@@ -1081,9 +1125,11 @@ function bankAccounts(){
   fb.what = `Dit betalingskort og Apple Pay til alt det daglige${fb.varIds.length > 1 ? ` – ${fb.varIds.map(id => ACC[id].name).join(', ')}` : ''}. Appen holder styr på, hvad der er til hvad.`;
   ITEM_SPLIT.forEach(id => { const b = by[id]; if (!b) return; const fx = b.fixed.map(i => i.name), rare = b.items.filter(i => i.kind === 'var' && (i.freq || 'm') !== 'm').map(i => i.name), daily = b.items.filter(i => i.kind === 'var' && (i.freq || 'm') === 'm').map(i => i.name);
     b.what = [fx.length ? `Faste: ${names(fx)}` : '', rare.length ? `Sparer op til: ${names(rare)}` : '', b.card && daily.length ? `Med eget kort: ${names(daily)}` : ''].filter(Boolean).join(' · ') || ACC[id].desc; });
+  out.forEach(b => { if (!b.custom) return; const c = customByKey(b.key) || {}; const nm = b.items.map(i => i.name);
+    b.what = b.pots.length ? (b.pots[0].target ? `Egen opsparing · mål ${kr(b.pots[0].target)}` : 'Egen opsparingskonto') : c.type === 'spend' ? `Egen konto med kort${nm.length ? ': ' + nm.join(', ') : ' – vælg hvilke poster der betales herfra'}` : `Egen konto til faste betalinger${nm.length ? ': ' + nm.join(', ') : ' – vælg hvilke poster der betales herfra'}`; });
   out.forEach(b => { if (b.pots.length && !b.what){ b.what = b.key === 'buffer' ? 'Sikkerhedsnet – rør den kun, når det uventede sker' : b.key === 'rejse' ? 'Ferier og ture' : b.key === 'opsparing' && b.pots.length === 1 ? 'Til noget ekstra – får overskuddet, når bufferen er fyldt' : b.key.startsWith('dream:') ? (b.pots[0].target ? `Mål: ${kr(b.pots[0].target)}` : 'Opsparing') : b.pots.map(d => d.name || 'Drøm').join(', '); } });
   out.forEach(b => { const mi = b.items.filter(savMapped); if (mi.length && isSaveBank(b.key)) b.what = (b.what ? b.what + ' · ' : '') + `Betaler også: ${mi.map(i => i.name).join(', ')}`; });
-  return out.filter(b => b.amount >= 1 || b.key === 'forbrug' || b.pots.some(d => (d.saved || 0) > 0)).map(b => ({...b, amount: R(b.amount)}));
+  return out.filter(b => b.amount >= 1 || b.key === 'forbrug' || b.custom || b.pots.some(d => (d.saved || 0) > 0)).map(b => ({...b, amount: R(b.amount)}));
 }
 const BANK_PRESETS = {
   env: {label: 'Konvolutter', sub: 'anbefalet', split: {boern: true, bil: true, rejse: true, droemme: true}, card: {}, dreams: false},
@@ -1155,11 +1201,12 @@ function bankHtml(where){
     ${anyCard ? `<p class="tiny muted" style="margin:8px 0 0">💡 Læg de ekstra kort i Apple Pay. Så vælger du bare det rigtige kort i Wallet, når du betaler.</p>` : ''}
   </div>
   <h2>2. Opret disse konti i banken</h2>
+  <p class="small" style="margin:-4px 0 4px"><button class="btn link small" style="padding:0" data-act="ca-new">＋ Opret egen konto (f.eks. Ferie)</button></p>
   <p class="small" style="margin:-4px 0 8px"><button class="btn link small" style="padding:0" data-act="move-posts">↔ Vælg selv, hvilken konto der betaler hvad ›</button></p>
   <div class="card">
     <table class="plan">
       <tr><td><b>🏠 Lønkonto</b><div class="tiny muted">Den konto, du har nu. Her lander lønnen – og herfra sendes pengene videre.</div></td><td class="r muted small">findes</td></tr>
-      ${acc.map(b => `<tr><td><b>${b.icon} ${esc(b.name)}</b>${b.card ? ' <span class="pill">💳 kort</span>' : ''}<div class="tiny muted">${esc(b.what)}</div></td><td class="r">${b.key.startsWith('dream:') ? '' : `<button class="btn link tiny" style="padding:0" data-act="env-rename" data-k="${b.key}">✏️ Omdøb</button>`}</td></tr>`).join('')}
+      ${acc.map(b => `<tr><td><b>${b.icon} ${esc(b.name)}</b>${b.card ? ' <span class="pill">💳 kort</span>' : ''}<div class="tiny muted">${esc(b.what)}</div></td><td class="r">${b.key.startsWith('dream:') ? '' : `<button class="btn link tiny" style="padding:0" data-act="env-rename" data-k="${b.key}">✏️ ${b.custom ? 'Ret' : 'Omdøb'}</button>`}</td></tr>`).join('')}
     </table>
   </div>
   <h2>3. Faste overførsler hver måned</h2>
@@ -1601,7 +1648,7 @@ function saveGroup(k){
 }
 function spendToast(e, a){
   const it = itemById(e.item), bk = it ? itemBank(it) : null;
-  if (it && bk && bk !== 'forbrug' && !hasOwnCard(bk) && it.kind === 'var'){
+  if (it && bk && !bankHasCard(bk) && it.kind === 'var'){
     const r = savMapped(it) ? itemReserve(it) : null;
     toast(`Gemt på ${esc(envName(bk))}.${r ? (r.left >= 0 ? ` ${kr(r.left)} under budget.` : ` ${kr(-r.left)} over budget.`) : ''} Betalte du med kortet, så flyt ${kr(e.amount)} fra ${esc(envName(bk))} til ${esc(envName('forbrug'))}.`, null, 8000);
     return;
@@ -2628,7 +2675,7 @@ const ACT = {
       if (S.checklist[k] && t){ S.bankAck[tk] = t.amount; S.bankAck['_n:' + tk] = t.name; } else { delete S.bankAck[tk]; delete S.bankAck['_n:' + tk]; } }
     save(); rerenderKeep(); },
   'env-rename': el => openEnvRename(el.dataset.k),
-  'move-posts': openMovePosts, 'env-open': el => openEnv(el.dataset.k),
+  'move-posts': openMovePosts, 'ca-new': () => openCustomAcc(null), 'ca-save': el => saveCustomAcc(el.dataset.k || null), 'ca-del': el => { closeSheet(); delCustomAcc(el.dataset.k); }, 'env-open': el => openEnv(el.dataset.k),
   'feat-level': el => { S.features = {level: Number(el.dataset.v), on: {}}; save(); rerenderKeep(); toast(`${LEVELS[S.features.level].ic} ${LEVELS[S.features.level].name} er slået til.`); },
   'nudge-yes': el => { const k = el.dataset.k; S.features = S.features || {level: 1, on: {}}; if (k === 'full') S.features = {level: 3, on: {}}; else S.features.on = {...(S.features.on || {}), [k]: true}; save();
     const go = {bank: 'bank', report: 'rapport'}[k]; if (go){ UI.tab = go; render(); window.scrollTo(0, 0); } else rerenderKeep(); toast('Slået til. Du kan altid ændre det under Mere → Funktioner.'); },
@@ -2698,6 +2745,7 @@ document.addEventListener('input', e => {
   if (t === 'dream'){ const d = dreamById(el.dataset.id); const f = el.dataset.f; d[f] = f === 'name' ? el.value : parseAmount(el.value); save(); const s = $('#dsub-' + d.id); if (s) s.innerHTML = dreamSub(d); refreshAvail(); return; }
 });
 document.addEventListener('input', e => { if (['gB','gP','gK'].includes(e.target.id)) updateGross(); });
+document.addEventListener('change', e => { if (e.target.id === 'caType'){ const b = $('#caSave'); if (b) b.hidden = e.target.value !== 'save'; } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.qrecon){ e.preventDefault(); quickRecon(); } });
 document.addEventListener('input', e => { if (e.target.id === 'tdAmt'){ const b = document.querySelector('[data-act="todream-save"]'); if (b) updateTdInfo(b.dataset.id); } });
 document.addEventListener('change', e => {
