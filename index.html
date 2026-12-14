@@ -1590,11 +1590,11 @@ function weekLine(){
 }
 const TG = (id, name, ic, item) => ({id, name, ic, item});
 const TAGS = {
-  hverdag: [TG('dagligvarer','Dagligvarer','🛒','mad'), TG('bager','Bager','🥐','mad'), TG('toilet','Toiletartikler','🧴','husholdning'), TG('rengoering','Rengøring','🧽','husholdning'), TG('apotek','Apotek','💊','medicin'), TG('hjem','Til hjemmet','🔨',null), TG('transport','Transport og billetter','🚌',null)],
+  hverdag: [TG('dagligvarer','Dagligvarer','🛒','mad'), TG('bager','Bager','🥐','mad'), TG('toilet','Toiletartikler','🧴','husholdning'), TG('rengoering','Rengøring','🧽','husholdning'), TG('apotek','Apotek','💊','medicin'), TG('takeaway','Takeaway','🍜',null), TG('hjem','Til hjemmet','🔨',null), TG('transport','Transport og billetter','🚌',null)],
   pet: [TG('dyr','Kæledyr','🐾','dyrfoder')],
   tantfjas: [TG('cafe','Café','☕','cafe'), TG('takeaway','Takeaway','🍜','takeaway'), TG('restaurant','Restaurant','🍽️','takeaway'), TG('oplevelser','Biograf og oplevelser','🎬','oplevelser'), TG('shopping','Shopping','🛍️','smaating'), TG('gaver','Gaver','🎁','gaver')],
   pleje: [TG('frisor','Frisør','✂️','frisor'), TG('hudpleje','Hudpleje og produkter','🧴','hudpleje'), TG('tandlaege','Tandlæge','🦷','tandlaege'), TG('negle','Negle og skønhed','💅','negle'), TG('briller','Briller og linser','👓','briller'), TG('traening','Træning','🏃',null)],
-  lomme: [TG('toej','Tøj og sko','👕',null), TG('hobby','Hobby og garn','🧶',null), TG('boeger','Bøger og blade','📚',null), TG('accessories','Taske og accessories','👜',null), TG('elektronik','Elektronik og tilbehør','🎧',null), TG('andet','Andet personligt','✨',null)],
+  lomme: [TG('cafe','Café','☕',null), TG('takeaway','Takeaway','🍜',null), TG('shopping','Shopping','🛍️',null), TG('toej','Tøj og sko','👕',null), TG('hobby','Hobby og garn','🧶',null), TG('boeger','Bøger og blade','📚',null), TG('accessories','Taske og accessories','👜',null), TG('elektronik','Elektronik og tilbehør','🎧',null), TG('andet','Andet personligt','✨',null)],
   kid: [TG('toej','Tøj og sko','👕',null), TG('fritid','Fritid','⚽',null), TG('skole','Skole og udflugt','🎒',null), TG('fodsel','Fødselsdage og gaver','🎈',null), TG('slik','Snacks og slik','🍬',null)],
   bil: [TG('braendstof','Brændstof/opladning','⛽','braendstof'), TG('parkering','Parkering','🅿️',null), TG('vask','Bilvask','🧽',null), TG('service','Service og dæk','🔧','service')],
 };
@@ -1616,8 +1616,8 @@ function homeGroups(){
   if (!funUnused()) g.push({key: 'tantfjas', name: 'Fornøjelser', ic: '☕', acc: 'tantfjas', tags: TAGS.tantfjas});
   activeItems().filter(it => it.kind === 'var' && it.person).forEach(it => {
     const kid = !['a1', 'a2'].includes(it.person);
-    g.push({key: 'p:' + it.id, name: personName(it.person), sub: it.name, ic: it.ic, acc: accOf(it), item: it.id, tags: kid ? TAGS.kid : [], simple: !kid,
-      hint: 'Alt det personlige: tøj, sko, hobby, bøger, en ny taske – alt det, der ikke hører til andre knapper.'});
+    g.push({key: 'p:' + it.id, name: personName(it.person), sub: it.name, ic: it.ic, acc: accOf(it), item: it.id, tags: kid ? TAGS.kid : TAGS.lomme,
+      hint: kid ? 'Tøj, sko, fritid, udflugter og det, barnet ellers skal have.' : 'Dine egne penge: café, takeaway, shopping, tøj, hobby. Vælg hvad det var – så kan du se i månedsrapporten, hvad pengene går til.'});
   });
   const pl = activeItems().filter(it => it.kind === 'var' && it.g === 'pleje');
   if (pl.length) g.push({key: 'pleje', name: 'Personlig pleje', ic: '🧴', acc: accOf(pl[0]), tags: TAGS.pleje.filter(t => !t.item || ['negle', 'briller'].indexOf(t.item) < 0 || pl.some(it => it.id === t.item))});
@@ -1669,7 +1669,7 @@ function postsFor(pk, withFun){
   const rest = ex.filter(e => !counted.has(e.id) && (withFun || e.acc !== 'tantfjas'));
   [...new Set(rest.map(e => e.acc))].forEach(a => {
     const list = rest.filter(e => e.acc === a);
-    rows.push({key: 'andet:' + a, acc: a, name: 'Diverse og andet', ic: '📦', budget: 0, list, spent: sum(list), info: 'Det, der ikke har sin egen post. Det trækkes fra ' + (ACC[a]?.name || 'kontoen') + '.'});
+    rows.push({key: 'andet:' + a, acc: a, name: 'Andet', ic: '🏷️', budget: 0, list, spent: sum(list), info: 'Det, der ikke har sin egen post. Det trækkes fra ' + (ACC[a]?.name || 'kontoen') + '.'});
   });
   ['rare:', 'andet:'].forEach(pre => { const rs = rows.filter(r => r.key.startsWith(pre)); if (rs.length > 1) rs.forEach(r => { r.name += ' – ' + (ACC[r.acc]?.name || ''); }); });
   return rows;
@@ -1717,7 +1717,7 @@ function monthReport(pk){
   const ex = S.entries.filter(e => e.p === pk && e.type === 'expense');
   const days = new Set(ex.map(e => sod(new Date(e.ts)).getTime())).size;
   const pp = prevKey(pk), prevSpent = S.entries.filter(e => e.p === pp && e.type === 'expense').reduce((s, e) => s + e.amount, 0);
-  return {pk, accs, budget, spent, surplus, over, posts, count: ex.length, days, prevSpent, top: byLabel(ex).slice(0, 3)};
+  return {pk, accs, budget, spent, surplus, over, posts, count: ex.length, days, prevSpent, top: byLabel(ex).slice(0, 3), cats: byLabel(S.entries.filter(e => e.p === pk && e.type === 'expense'))};
 }
 function reportHtml(R, live){
   const good = R.posts.filter(r => !r.rare && r.budget > 0 && r.spent > 0 && r.budget - r.spent >= 1).sort((a, b) => (b.budget - b.spent) - (a.budget - a.spent));
@@ -1738,7 +1738,8 @@ function reportHtml(R, live){
   ${R.posts.length ? `<h2>Posterne</h2><div class="card" style="padding:4px 16px 8px">${R.posts.map(postRow).join('')}</div>` : ''}
   ${good.length && R.count ? `<div class="card soft small"><b>Det gik godt</b><p style="margin:6px 0 0">${good.slice(0, 3).map(r => `${r.ic} ${esc(r.name)}: ${kr(r.budget - r.spent)} under`).join('<br>')}</p></div>` : ''}
   ${bad.length && R.count ? `<div class="card amber small"><b>Hold lidt øje med</b><p style="margin:6px 0 0">${bad.slice(0, 3).map(r => `${r.ic} ${esc(r.name)}: ${kr(r.spent - r.budget)} over`).join('<br>')}</p>${live ? '' : `<p class="tiny" style="margin:6px 0 0">Sker det flere måneder i træk, er budgettet måske for lavt. Se <i>Justér efter virkeligheden</i> under Mere.</p>`}</div>` : ''}
-  ${R.top.length ? `<p class="tiny muted">Mest brugt på: ${R.top.map(([n, v]) => `${v.ic} ${esc(n)} ${kr(v.sum)}`).join(' · ')}</p>` : ''}`;
+  ${(R.cats || []).length ? (() => { const cs = R.cats.slice(0, 10), mx = cs[0][1].sum || 1, tot = R.cats.reduce((x, c) => x + c[1].sum, 0) || 1;
+    return `<h2>Hvad pengene gik til</h2><div class="card" style="padding:10px 16px">${cs.map(([n, v]) => `<div style="margin:6px 0"><div class="between small"><span>${v.ic || '•'} ${esc(n)}</span><span><b>${kr(v.sum)}</b> <span class="tiny muted">${Math.round(v.sum / tot * 100)} %</span></span></div><div class="bar thin"><i style="width:${Math.max(2, v.sum / mx * 100)}%"></i></div></div>`).join('')}${R.cats.length > 10 ? `<p class="tiny muted" style="margin:6px 0 0">+ ${R.cats.length - 10} andre for ${kr(R.cats.slice(10).reduce((x, c) => x + c[1].sum, 0))}</p>` : ''}<p class="tiny muted" style="margin:8px 0 0">Samme kategori tæller sammen, uanset knap – fx café fra lommepenge og fra Fornøjelser.</p></div>`; })() : ''}`;
 }
 function surplusIdeas(amount){
   if (!(amount >= 50)) return '';
@@ -1856,7 +1857,7 @@ function vHome(){
   if (feat('tools')) allT.push(tile('cash-open', '', '💵', 'Kontanter', ''));
   const tiles = allT.slice(0, allT.length > 6 ? 5 : 6);
   UI.moreTiles = allT.slice(tiles.length);
-  if (allT.length > 6) tiles.push(`<button class="qbtn more" data-act="more-open">＋ ${UI.moreTiles.some(t => t.includes('data-g="diverse"')) ? 'Diverse og andet' : 'Andet'} …</button>`);
+  if (allT.length > 6) tiles.push(`<button class="qbtn more" data-act="more-open">＋ Vælg post …</button>`);
   else tiles.push(`<button class="qbtn more" data-act="more-open">＋ Vælg post …</button>`);
   const dream = realDreams().find(x => x.saved < x.target) || buffer();
   const nearEnd = d.dl <= 4 && d.left > 50 && dream;
