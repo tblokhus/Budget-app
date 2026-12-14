@@ -152,6 +152,7 @@ table.plan td.r{text-align:right;font-weight:700;white-space:nowrap;padding-left
 .pill{display:inline-block;font-size:12.5px;padding:3px 9px;border-radius:20px;background:#EEE8DF;color:var(--muted)}
 .pill.ok{background:var(--accent-soft);color:var(--accent-d)}
 .pill.warn{background:#F6E3B4;color:#6A4E0C}
+a.btn{text-decoration:none;display:inline-block}
 .code{font:600 20px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-align:center;padding:14px;background:#F2EDE5;border-radius:12px;word-break:break-all;user-select:all;-webkit-user-select:all}
 /* sheet */
 .ov{position:fixed;inset:0;background:rgba(40,35,25,.32);z-index:40;opacity:0;transition:opacity .2s;pointer-events:none}
@@ -912,18 +913,18 @@ function transferDay(){
 function bankAccounts(){
   const mode = S.bankCards || 1, plan = bankPlan(), R = x => Math.round(x);
   const fixedOf = id => activeItems().filter(i => i.kind === 'fixed' && accOf(i) === id).reduce((s, i) => s + monthly(i), 0);
-  if (mode === 'each') return plan.map(p => ({key: p.a.id, name: p.a.name, icon: p.a.icon, amount: R(p.amount), what: p.what, card: p.card, fixed: p.fixed}));
+  if (mode === 'each') return plan.map(p => ({key: p.a.id, name: p.a.name, icon: p.a.icon, amount: R(p.amount), what: p.what, card: p.card, fixed: p.fixed, varIds: ['buffer', 'droemme', 'invest', 'regninger'].includes(p.a.id) ? [] : [p.a.id]}));
   const out = [], by = {};
-  const put = (key, name, icon, card, what) => by[key] || (by[key] = out[out.push({key, name, icon, amount: 0, card, what, parts: [], fixed: []}) - 1]);
+  const put = (key, name, icon, card, what) => by[key] || (by[key] = out[out.push({key, name, icon, amount: 0, card, what, parts: [], fixed: [], varIds: []}) - 1]);
   put('regninger', 'Regninger', '🧾', false, '');
   put('forbrug', 'Forbrug', '💳', true, '');
   if (mode === 2) put('tantfjas', 'Fornøjelser', '☕', true, '');
   plan.forEach(p => {
     const id = p.a.id;
-    if (['buffer', 'droemme', 'invest'].includes(id)){ out.push({key: id, name: p.a.name, icon: p.a.icon, amount: R(p.amount), what: p.what, card: false, fixed: []}); return; }
+    if (['buffer', 'droemme', 'invest'].includes(id)){ out.push({key: id, name: p.a.name, icon: p.a.icon, amount: R(p.amount), what: p.what, card: false, fixed: [], varIds: []}); return; }
     const fx = fixedOf(id), vr = p.amount - fx;
     if (fx > 0.5){ const r = by.regninger; r.amount += fx; r.fixed.push(...p.fixed); if (!r.parts.includes(p.a.name)) r.parts.push(p.a.name); }
-    if (vr > 0.5){ const c = mode === 2 && id === 'tantfjas' ? by.tantfjas : by.forbrug; c.amount += vr; c.parts.push(p.a.name); }
+    if (vr > 0.5){ const c = mode === 2 && id === 'tantfjas' ? by.tantfjas : by.forbrug; c.amount += vr; c.parts.push(p.a.name); c.varIds.push(id); }
   });
   by.regninger.what = 'Alle faste regninger' + (by.regninger.parts.length > 1 ? ` (også de faste dele af ${by.regninger.parts.filter(x => x !== 'Regninger').join(', ')})` : '');
   by.forbrug.what = `Dit betalingskort og MobilePay. Dækker ${by.forbrug.parts.join(', ')} – appen holder styr på, hvad der er til hvad.`;
@@ -1005,9 +1006,9 @@ function wBank(){
 
 /* ======================= HOVEDSKÆRM ======================= */
 function viewMain(){
-  const v = ({hjem: vHome, overblik: vOverview, konto: vAccount, droemme: vDreams, historik: vHistory, mere: vMore, bank: vBankMain, juster: vAdjust, backup: vBackup, paamind: vReminder, aar: vYear, post: vPost, rapport: vReport})[UI.tab] || vHome;
+  const v = ({hjem: vHome, overblik: vOverview, konto: vAccount, droemme: vDreams, historik: vHistory, mere: vMore, bank: vBankMain, juster: vAdjust, backup: vBackup, paamind: vReminder, aar: vYear, post: vPost, rapport: vReport, afstem: vRecon})[UI.tab] || vHome;
   const tabs = [['hjem','🏡','Hjem'],['overblik','📊','Overblik'],['mere','⚙️','Mere']];
-  const mainTab = ['bank','juster','backup','paamind','aar','rapport'].includes(UI.tab) ? 'mere' : ['droemme','historik','konto'].includes(UI.tab) ? 'overblik' : UI.tab === 'post' ? (UI.postBack === 'rapport' ? 'mere' : UI.postBack || 'hjem') : UI.tab;
+  const mainTab = ['bank','juster','backup','paamind','aar','rapport','afstem'].includes(UI.tab) ? 'mere' : ['droemme','historik','konto'].includes(UI.tab) ? 'overblik' : UI.tab === 'post' ? (UI.postBack === 'rapport' ? 'mere' : UI.postBack || 'hjem') : UI.tab;
   return `<div class="wrap">${v()}</div>
   <nav class="tabs"><div class="in">${tabs.map(([k, i, l]) => `<button class="${mainTab === k ? 'on' : ''}" data-act="tab" data-tab="${k}"><span class="ti">${i}</span>${l}</button>`).join('')}</div></nav>`;
 }
@@ -1255,7 +1256,7 @@ function vHome(){
   tiles.push(`<button class="qbtn more" data-act="more-open">＋ Andet …</button>`);
   const dream = realDreams().find(x => x.saved < x.target) || buffer();
   const nearEnd = d.dl <= 4 && d.left > 50 && dream;
-  const reconDue = reconAccounts().length && Date.now() - (S.lastRecon || S.created) > 7 * DAY;
+  const rDue = reconDue();
   const backupDue = !S.backup.cloud && Date.now() - (S.backup.lastFile || S.created) > 30 * DAY;
   const banner = (txt, btn) => `<div class="card soft banner"><span class="grow small">${txt}</span>${btn}</div>`;
   const msg = homeMessage(d), el = elapsed();
@@ -1286,7 +1287,7 @@ function vHome(){
   ${(() => { const rows = postsFor(curPeriod().key, false).filter(r => (r.budget > 0 || r.spent > 0) && r.key !== 'i:toej'); UI.postPk = null; UI.postBack = 'hjem';
     return rows.length ? `<h2 style="margin-top:20px">Dine poster</h2><div class="pgrid">${rows.map(postCard).join('')}</div>` : ''; })()}
   ${nearEnd ? banner(`${kr(d.left)} tilbage på fornøjelser. Til ${dream.emoji} ${esc(dream.name)}?`, `<button class="btn small" data-act="to-dream" data-id="${dream.id}" data-amt="${Math.floor(d.left)}" data-from="tantfjas">Flyt</button>`) : ''}
-  ${reconDue ? banner('Tid til et hurtigt tjek med banken.', `<button class="btn small" data-act="recon-open">Tjek</button>`) : ''}
+  ${rDue.length ? banner(`Tid til at afstemme ${rDue.map(b => esc(b.name)).join(' og ')} med banken.`, `<button class="btn small" data-act="recon-open">Afstem</button>`) : ''}
   ${backupDue ? banner('Tag en backup af dine tal.', `<button class="btn small" data-act="tab" data-tab="backup">Backup</button>`) : ''}`;
 }
 function vOverview(){
@@ -1303,7 +1304,7 @@ function vOverview(){
       return `<div class="card" style="padding:6px 16px 10px">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`)}${show.length > 1 || (show.length === 1 && show[0].budget < s.budget - 1) ? show.map(r => postRow(r, {sub: true})).join('') : ''}</div>`; }).join(''); })()}
   <p class="tiny muted" style="margin-top:-2px">Øverst i hvert kort står hele kontoen. Under den står de poster, kontoen er delt op i. Tryk for at se, hvad pengene gik til.</p>
   <p class="center" style="margin:4px 0 0"><button class="btn link small" data-act="tab" data-tab="rapport">📊 Se månedsrapport ›</button></p>
-  <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="income-open">+ Penge ind</button><button class="btn small soft" data-act="move-open">Flyt mellem konti</button><button class="btn small soft" data-act="recon-open">Tjek med banken</button></div>
+  <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="income-open">+ Penge ind</button><button class="btn small soft" data-act="move-open">Flyt mellem konti</button><button class="btn small soft" data-act="recon-open">Afstem med banken</button></div>
   <h2>Drømme</h2>
   <div class="card" style="padding:6px 16px 10px">${dreams.map(dr => { const pct = dr.target ? Math.min(100, dr.saved / dr.target * 100) : 0;
     return `<div class="srow" data-act="tab" data-tab="droemme"><div class="between"><span>${dr.emoji} <b>${esc(dr.name || 'Drøm')}</b></span><span class="small muted">${dr.fixed ? kr(dr.saved) + ' sparet' : kr(dr.saved) + ' af ' + kr(dr.target)}</span></div><div class="bar thin"><i style="width:${pct}%"></i></div></div>`; }).join('')}</div>
@@ -1454,7 +1455,7 @@ function vMore(){
   <div class="card">
     <div class="li" data-act="tab" data-tab="bank"><div class="ic">🏦</div><div class="grow">Bank og overførsler${transferChanges().length ? ' <span class="pill warn">ret beløb</span>' : ''}<div class="tiny muted">Konti, faste overførsler og tjekliste · ${(() => { const cl = checklist(); return `${cl.filter(c => S.checklist[c.k]).length} af ${cl.length} klaret`; })()}</div></div>›</div>
     <div class="li" data-act="edit-open"><div class="ic">✏️</div><div class="grow">Ret budgettet<div class="tiny muted">Indtægter, poster, konti og drømme</div></div>›</div>
-    <div class="li" data-act="recon-open"><div class="ic">🔎</div><div class="grow">Tjek med banken<div class="tiny muted">${S.lastRecon ? 'Senest ' + fmtDate(new Date(S.lastRecon)) : 'Sammenlign med saldoen i banken'}</div></div>›</div>
+    <div class="li" data-act="tab" data-tab="afstem"><div class="ic">🔎</div><div class="grow">Afstem med banken${reconDue().length ? ' <span class="pill warn">tid til tjek</span>' : ''}<div class="tiny muted">${S.lastRecon ? 'Senest ' + fmtDate(new Date(S.lastRecon)) : 'Sammenlign med saldoen i banken'} · påmindelser</div></div>›</div>
     <div class="li" data-act="tab" data-tab="paamind"><div class="ic">🔔</div><div class="grow">Daglig påmindelse<div class="tiny muted">Sådan sætter du den op på iPhone</div></div>›</div>
     <div class="li" data-act="tab" data-tab="rapport"><div class="ic">📊</div><div class="grow">Månedsrapport<div class="tiny muted">Statistik og feedback for hver måned</div></div>›</div>
     <div class="li" data-act="tab" data-tab="aar"><div class="ic">📅</div><div class="grow">Årsoverblik<div class="tiny muted">Hvornår kommer de store regninger?</div></div>›</div>
@@ -1513,48 +1514,186 @@ function vReminder(){
   <div class="card soft small"><p style="margin:0"><b>Tip:</b> Lav en til om søndagen med teksten <i>"Tid til at tjekke med banken"</i>. Så bliver den ugentlige afstemning en vane.</p></div>
   <p class="tiny muted">Menunavnene kan variere lidt mellem iOS-versioner.</p>`;
 }
-function reconAccounts(){
-  return varAccounts().filter(a => !activeItems().some(it => it.kind === 'fixed' && accOf(it) === a.id));
+/* ======================= AFSTEMNING MED BANKEN ======================= */
+const FREQS = [['week', 'Hver uge'], ['2week', 'Hver 14. dag'], ['payday', 'Før lønningsdag'], ['month', 'Hver måned'], ['quarter', 'Hver 3. måned'], ['never', 'Aldrig']];
+const WDAYS = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'];
+function reconDefs(){
+  return bankAccounts().map(b => {
+    const type = ['buffer', 'droemme', 'invest'].includes(b.key) ? 'save' : (b.fixed.length || b.key === 'regninger') ? 'bills' : 'spend';
+    return {...b, type};
+  });
 }
+function defaultFreq(b){ return b.type === 'spend' ? 'week' : b.type === 'bills' ? 'payday' : b.key === 'buffer' ? 'quarter' : 'never'; }
+function reconFreq(b){ return (S.reconFreq || {})[b.key] || defaultFreq(b); }
+function billsBank(b){ return S.bankCards === 'each' ? activeItems().filter(i => i.kind === 'fixed' && accOf(i) === b.key) : activeItems().filter(i => i.kind === 'fixed' && !['buffer', 'droemme', 'invest'].includes(accOf(i))); }
+/* hvad appen forventer der står på bankkontoen lige nu (null = ved det ikke endnu) */
+function reconExpected(b){
+  if (b.type === 'spend') return Math.round(b.varIds.reduce((s, id) => s + accStatus(id).left, 0));
+  if (b.type === 'save'){
+    if (b.key === 'buffer') return Math.round((buffer() || {}).saved || 0);
+    if (b.key === 'droemme') return Math.round(realDreams().reduce((s, d) => s + (d.saved || 0), 0));
+    return null;
+  }
+  const a = (S.reconBank || {})[b.key]; if (!a) return null;
+  let bal = a.bal, q = periodFor(new Date(a.ts));
+  const cur = curPeriod().key, bills = billsBank(b);
+  let guard = 0;
+  while (q.key !== cur && guard++ < 36){
+    q = periodFor(q.end);
+    bal += b.amount;
+    const mo = new Date(q.start.getTime() + 5 * DAY).getMonth() + 1;
+    bal -= bills.filter(it => dueMonths(it).includes(mo)).reduce((s, it) => s + (it.amount || 0), 0);
+  }
+  if (b.varIds.length) bal -= S.entries.filter(e => e.type === 'expense' && e.ts > a.ts && b.varIds.includes(e.acc)).reduce((s, e) => s + e.amount, 0);
+  return Math.round(bal);
+}
+function nextWeekday(from, wd){ const d = sod(new Date(from)); d.setDate(d.getDate() + ((wd - d.getDay() + 7) % 7 || 7)); return d; }
+function reconIsDue(b, now = Date.now()){
+  const f = reconFreq(b); if (f === 'never') return false;
+  const last = ((S.reconLast || {})[b.key]) || S.created || now, wd = S.reconDay ?? 0;
+  if (f === 'week') return now >= nextWeekday(last, wd).getTime();
+  if (f === '2week') return now >= nextWeekday(last + 7 * DAY, wd).getTime();
+  if (f === 'month') return now - last >= 30 * DAY;
+  if (f === 'quarter') return now - last >= 91 * DAY;
+  const p = curPeriod(), from = p.end - 3 * DAY;
+  return now >= from && last < from;
+}
+function reconDue(){ return S.setupDone ? reconDefs().filter(b => reconIsDue(b)) : []; }
+function reconAccounts(){ return reconDefs(); }
+
 function openRecon(){
-  const accs = reconAccounts();
-  if (!accs.length){ toast('Der er ingen konti at tjekke.'); return; }
-  openSheet(`<h3>🔎 Tjek med banken</h3>
-    <p class="small muted">Åbn din bankapp og skriv, hvad der står på kontiene lige nu. Så kan vi se, om noget er glemt.</p>
-    ${accs.map(a => { const st = accStatus(a.id); return `<label class="f">${a.icon} ${a.name} <span class="tiny">(appen forventer ${kr(st.left)})</span></label>
-      <input data-recon="${a.id}" data-exp="${Math.round(st.left)}" inputmode="decimal" placeholder="Saldo i banken">`; }).join('')}
-    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="recon-check">Tjek</button></div>`);
+  const defs = reconDefs(); if (!defs.length){ toast('Der er ingen konti at afstemme.'); return; }
+  const due = new Set(reconDue().map(b => b.key));
+  openSheet(`<h3>🔎 Afstem med banken</h3>
+    <p class="small muted">Åbn din bankapp og skriv, hvad der står på kontiene lige nu. Du kan springe konti over.</p>
+    <p class="tiny muted" style="margin-top:-4px">💡 Tip: Tryk længe på beløbet i bankappen → <i>Kopiér</i>, og sæt det ind her.</p>
+    ${defs.map(b => { const exp = reconExpected(b); return `<label class="f">${b.icon} ${esc(b.name)}${due.has(b.key) ? ' <span class="pill warn">tid til tjek</span>' : ''} <span class="tiny muted">${exp === null ? (b.type === 'bills' ? '(første gang – appen lærer saldoen)' : '') : `(appen forventer ${b.type === 'bills' ? 'ca. ' : ''}${kr(exp)})`}</span></label>
+      <input data-recon="${b.key}" inputmode="decimal" placeholder="Saldo i banken">`; }).join('')}
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="recon-check">Se rapport</button></div>`);
 }
 function reconCheck(){
+  const defs = reconDefs();
   const rows = [...document.querySelectorAll('[data-recon]')].filter(i => i.value.trim() !== '').map(i => {
-    const bank = parseAmount(i.value), exp = Number(i.dataset.exp);
-    return {a: i.dataset.recon, bank, exp, diff: Math.round(bank - exp)};
+    const b = defs.find(x => x.key === i.dataset.recon), bank = Math.round(parseAmount(i.value)), exp = reconExpected(b);
+    return {b, bank, exp, diff: exp === null ? null : bank - exp};
   });
   if (!rows.length){ toast('Skriv mindst én saldo.'); return; }
   UI.recon = rows;
-  const missing = rows.filter(r => r.diff < 0).reduce((s, r) => s - r.diff, 0);
+  const sel = (b, opts) => `<select data-recon-act="${b.key}" style="margin-top:6px">${opts.map(([v, l], k) => `<option value="${v}" ${k === 0 ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const accName = id => ACC[id] ? ACC[id].name : id;
+  const rowHtml = r => {
+    const b = r.b, d = r.diff, ok = d !== null && Math.abs(d) < 10;
+    let status, extra = '';
+    if (d === null) status = b.type === 'save' ? `<b>${kr(r.bank)}</b>` : '<span class="muted">Saldo gemt</span>';
+    else if (ok) status = '<b style="color:var(--accent-d)">✓ Passer</b>';
+    else status = `<b style="color:${d < 0 ? 'var(--warm)' : 'var(--accent-d)'}">${d < 0 ? kr(-d) + ' mindre' : kr(d) + ' mere'}</b>`;
+    if (d !== null && !ok){
+      if (b.type === 'spend'){
+        const ids = b.varIds.length ? b.varIds : ['hverdag'];
+        extra = d < 0 ? `<p class="tiny muted" style="margin:6px 0 0">Der er sandsynligvis købt noget, som ikke er skrevet ind.</p>${sel(b, [...ids.map(id => ['spend:' + id, `Skriv ${kr(-d)} ind som glemt forbrug på ${accName(id)}`]), ['none', 'Gør ingenting']])}`
+          : `<p class="tiny muted" style="margin:6px 0 0">Der er flere penge, end appen regnede med – måske en refusion eller penge fra før.</p>${sel(b, [...ids.map(id => ['inc:' + id, `Læg ${kr(d)} til ${accName(id)}`]), ['none', 'Gør ingenting']])}`;
+      } else if (b.type === 'bills'){
+        const mo = new Date(curPeriod().start.getTime() + 5 * DAY).getMonth() + 1;
+        const due = billsBank(b).filter(it => dueMonths(it).includes(mo) && it.freq !== 'm');
+        extra = `<p class="tiny muted" style="margin:6px 0 0">${d < 0 ? 'En regning har måske været dyrere end budgetteret – tjek de seneste træk i banken.' : 'Måske er nogle regninger ikke trukket endnu.'}${due.length ? ` Denne måned forfalder også: ${due.map(it => esc(it.name)).join(', ')}.` : ''} Appen husker den nye saldo.</p>`;
+      } else if (b.key === 'buffer' || b.key === 'droemme'){
+        extra = sel(b, [['setsave', `Ret appens ${b.key === 'buffer' ? 'buffer' : 'opsparing'} til ${kr(r.bank)}`], ['none', 'Gør ingenting']]);
+      }
+    }
+    if (b.type === 'bills'){
+      const y = yearPlanFor(b, r.bank);
+      if (y.min < 0) extra += `<div class="card amber tiny" style="margin:8px 0 0;padding:10px 12px">Med ${kr(r.bank)} nu går kontoen i minus i ${MONTHS[y.minMonth - 1]}, når de store regninger kommer. Sæt ca. <b>${kr(Math.ceil(-y.min / 100) * 100)}</b> ekstra ind, eller hæv den faste overførsel.</div>`;
+      else extra += `<p class="tiny" style="margin:6px 0 0;color:var(--accent-d)">✓ Der er nok til årets regninger.</p>`;
+    }
+    if (b.key === 'invest'){ const last = (S.reconBank || {}).invest; if (last) extra = `<p class="tiny muted" style="margin:6px 0 0">Sidst: ${kr(last.bal)} (${fmtDate(new Date(last.ts))}). ${r.bank >= last.bal ? 'Op' : 'Ned'} ${kr(Math.abs(r.bank - last.bal))} – inkl. dine indbetalinger.</p>`; }
+    return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="between"><span><b>${b.icon} ${esc(b.name)}</b></span>${status}</div>
+      ${r.exp !== null ? `<div class="tiny muted">Forventet ${b.type === 'bills' ? 'ca. ' : ''}${kr(r.exp)} · står ${kr(r.bank)}</div>` : ''}${extra}</div>`;
+  };
+  const off = rows.filter(r => r.diff !== null && Math.abs(r.diff) >= 10), missing = rows.filter(r => r.b.type === 'spend' && r.diff < -9).reduce((s, r) => s - r.diff, 0);
   const last = S.lastReconMissing;
-  let head;
-  if (rows.every(r => Math.abs(r.diff) < 10)) head = `<div class="card soft"><p style="margin:0"><b>Det passer.</b> Du har fået det hele med. Godt gået. 🌿</p></div>`;
-  else head = `<div class="card ${missing > 0 ? 'amber' : 'soft'}"><p class="small" style="margin:0">${missing > 0 ? `Der er brugt <b>${kr(missing)}</b>, som ikke er skrevet ind. Det sker for alle – det vigtige er, at budgettet nu passer igen.` : 'Der er lidt flere penge, end appen regnede med.'}${last !== undefined && missing > 0 ? (missing < last ? ` Sidste gang manglede ${kr(last)} – det går den rigtige vej.` : '') : ''}</p></div>`;
-  openSheet(`<h3>Resultat</h3>${head}
-    <div class="card">${rows.map(r => `<div class="between" style="padding:8px 0"><span>${ACC[r.a].icon} ${ACC[r.a].name}</span><b style="color:${r.diff < -9 ? 'var(--warm)' : 'var(--accent-d)'}">${Math.abs(r.diff) < 10 ? 'Passer' : (r.diff < 0 ? kr(-r.diff) + ' mangler' : kr(r.diff) + ' ekstra')}</b></div>`).join('')}</div>
-    ${rows.some(r => Math.abs(r.diff) >= 10) ? `<p class="small muted">Vil du rette appen, så den passer med banken? Manglende beløb registreres som "Ikke skrevet ind".</p>
-    <div class="btns"><button class="btn ghost" data-act="recon-skip">Ikke nu</button><button class="btn" data-act="recon-apply">Ret, så det passer</button></div>`
-    : `<button class="btn mt" data-act="recon-skip">Færdig</button>`}`);
+  const head = !off.length ? `<div class="card soft"><p style="margin:0"><b>Det passer.</b> Du har fået det hele med. Godt gået. 🌿</p></div>`
+    : `<div class="card ${missing > 0 ? 'amber' : 'soft'}"><p class="small" style="margin:0">${missing > 0 ? `Der mangler <b>${kr(missing)}</b> på forbruget. Det sker for alle – vælg herunder, hvad der skal ske, så budgettet passer igen.${last !== undefined && last > 0 && missing < last ? ` Sidste gang manglede ${kr(last)} – det går den rigtige vej.` : ''}` : 'Der er lidt forskel her og der. Vælg, hvad der skal ske.'}</p></div>`;
+  const often = oftenOver();
+  openSheet(`<h3>Afstemning</h3>${head}<div class="card" style="padding:2px 16px 8px">${rows.map(rowHtml).join('')}</div>
+    ${often.length ? `<div class="card soft small"><b>Går ofte over</b><p style="margin:6px 0 0">${often.map(o => `${o.ic} ${esc(o.name)}: over ${o.n} af de sidste ${o.of} måneder (i snit ${kr(o.avg)})`).join('<br>')}</p><p class="tiny muted" style="margin:6px 0 0">Så er budgettet måske for lavt. Under <i>Mere → Justér efter virkeligheden</i> kan du rette det.</p></div>` : ''}
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="recon-apply">Gem afstemning</button></div>`);
 }
-function reconApply(apply){
-  const now = Date.now(), p = periodFor(new Date(now)).key;
+function yearPlanFor(b, start){
+  const bills = billsBank(b), first = new Date(curPeriod().start.getTime() + 5 * DAY).getMonth() + 1;
+  const vm = activeItems().filter(it => it.kind === 'var' && b.varIds.includes(accOf(it))).reduce((a, it) => a + monthly(it), 0);
+  let bal = start, min = Infinity, minMonth = first;
+  for (let k = 1; k <= 12; k++){ const mo = ((first - 1 + k) % 12) + 1;
+    bal += b.amount - vm - bills.filter(it => dueMonths(it).includes(mo)).reduce((a, it) => a + (it.amount || 0), 0);
+    if (bal < min){ min = bal; minMonth = mo; } }
+  return {min, minMonth};
+}
+function oftenOver(){
+  const keys = Object.keys(S.history || {}).sort().slice(-3); if (keys.length < 2) return [];
+  const agg = {};
+  keys.forEach(k => postsFor(k, true).forEach(r => { if (r.rare || !(r.budget > 0)) return; const a = agg[r.key] = agg[r.key] || {name: r.name, ic: r.ic, n: 0, sum: 0}; if (r.spent - r.budget >= 50){ a.n++; a.sum += r.spent - r.budget; } }));
+  return Object.values(agg).filter(a => a.n >= 2).map(a => ({...a, of: keys.length, avg: Math.round(a.sum / a.n / 10) * 10}));
+}
+function reconApply(){
+  const now = Date.now(), p = curPeriod().key;
   let missing = 0;
-  if (apply) (UI.recon || []).forEach(r => {
-    if (Math.abs(r.diff) < 10) return;
-    if (r.diff < 0){ missing += -r.diff; S.entries.push({id: uid(), ts: now, p, type: 'expense', item: null, acc: r.a, amount: -r.diff, note: 'Fundet ved tjek med banken', label: 'Ikke skrevet ind', ic: '🔎'}); }
-    else S.entries.push({id: uid(), ts: now, p, type: 'income', to: r.a, amount: r.diff, note: 'Ekstra fundet ved tjek med banken'});
+  S.reconBank = S.reconBank || {}; S.reconLast = S.reconLast || {}; S.reconLog = S.reconLog || [];
+  (UI.recon || []).forEach(r => {
+    const b = r.b, selEl = document.querySelector(`[data-recon-act="${b.key}"]`), act = selEl ? selEl.value : 'none';
+    if (act.startsWith('spend:')){ const id = act.slice(6); missing += -r.diff; S.entries.push({id: uid(), ts: now, p, type: 'expense', item: null, acc: id, amount: -r.diff, note: 'Fundet ved afstemning med banken', label: 'Ikke skrevet ind', ic: '🔎'}); }
+    else if (act.startsWith('inc:')) S.entries.push({id: uid(), ts: now, p, type: 'income', to: act.slice(4), amount: r.diff, note: 'Ekstra fundet ved afstemning med banken'});
+    else if (act === 'setsave'){
+      if (b.key === 'buffer' && buffer()) buffer().saved = r.bank;
+      else if (b.key === 'droemme'){ const ds = realDreams(), tot = ds.reduce((s, d) => s + (d.saved || 0), 0);
+        if (ds.length){ if (tot > 0) ds.forEach(d => d.saved = Math.round((d.saved || 0) / tot * r.bank)); else ds[0].saved = r.bank; } }
+    }
+    if (b.type !== 'spend') S.reconBank[b.key] = {bal: r.bank, ts: now};
+    S.reconLast[b.key] = now;
   });
-  else missing = (UI.recon || []).filter(r => r.diff < 0).reduce((s, r) => s - r.diff, 0);
-  S.lastRecon = now; S.lastReconMissing = missing; UI.recon = null;
+  S.reconLog.unshift({ts: now, rows: (UI.recon || []).map(r => ({k: r.b.key, n: r.b.name, bank: r.bank, diff: r.diff}))}); S.reconLog = S.reconLog.slice(0, 12);
+  S.lastRecon = now; S.lastReconMissing = (UI.recon || []).filter(r => r.b.type === 'spend' && r.diff < -9).reduce((s, r) => s - r.diff, 0); UI.recon = null;
   save(); closeSheet(); rerenderKeep();
-  toast(apply ? 'Rettet. Nu passer appen med banken.' : 'Gemt. Du kan altid tjekke igen.');
+  toast('Afstemningen er gemt. Nu passer appen med banken.');
+}
+
+function icsFile(){
+  const defs = reconDefs(), groups = {};
+  defs.forEach(b => { const f = reconFreq(b); if (f !== 'never') (groups[f] = groups[f] || []).push(b.name); });
+  const pad = n => String(n).padStart(2, '0'), dt = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T190000`;
+  const wd = S.reconDay ?? 0, by = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][wd];
+  const first = nextWeekday(Date.now() - DAY, wd);
+  const pd = S.payday.mode === 'last' ? 'BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-3' : `BYMONTHDAY=${Math.max(1, (S.payday.day || 25) - 2)}`;
+  const rule = {week: `FREQ=WEEKLY;BYDAY=${by}`, '2week': `FREQ=WEEKLY;INTERVAL=2;BYDAY=${by}`, payday: `FREQ=MONTHLY;${pd}`, month: `FREQ=MONTHLY;${pd}`, quarter: `FREQ=MONTHLY;INTERVAL=3;${pd}`};
+  const mStart = (() => { const now = new Date();
+    for (let k = 0; k < 3; k++){ const y = now.getFullYear(), m = now.getMonth() + k; let d;
+      if (S.payday.mode === 'last'){ d = new Date(y, m + 1, 0); let c = 0; while (true){ if (d.getDay() % 6 !== 0){ c++; if (c === 3) break; } d.setDate(d.getDate() - 1); } }
+      else d = new Date(y, m, Math.max(1, (S.payday.day || 25) - 2));
+      if (d >= sod(now)) return d; } return now; })();
+  const start = {week: first, '2week': first, payday: mStart, month: mStart, quarter: mStart}, url = location.origin + location.pathname;
+  const ev = Object.entries(groups).map(([f, names], k) => {
+    const s0 = start[f] || new Date(); 
+    return ['BEGIN:VEVENT', `UID:mitbudget-afstem-${f}-${k}@mitbudget`, `DTSTAMP:${dt(new Date())}`, `DTSTART:${dt(s0)}`, 'DURATION:PT10M', `RRULE:${rule[f]}`,
+      `SUMMARY:Afstem ${names.join(' og ')} med banken`, `DESCRIPTION:Åbn Mit budget → Mere → Afstem med banken. ${url}`, `URL:${url}`,
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Tid til at afstemme med banken', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'].join('\r\n');
+  });
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mit budget//DA', 'CALSCALE:GREGORIAN', ...ev, 'END:VCALENDAR'].join('\r\n');
+}
+function vRecon(){
+  const defs = reconDefs(), due = new Set(reconDue().map(b => b.key)), anyWeek = defs.some(b => ['week', '2week'].includes(reconFreq(b)));
+  const log = (S.reconLog || []).slice(0, 5);
+  return `${back()}
+  <h1>Afstem med banken</h1>
+  <p class="lead">Sammenlign appen med det, der faktisk står i banken – så budgettet holder.</p>
+  <button class="btn block" data-act="recon-open">🔎 Afstem nu</button>
+  <h2>Påmindelser</h2>
+  <div class="card">${defs.map(b => `<div class="between" style="padding:7px 0;gap:10px"><span class="small"><b>${b.icon} ${esc(b.name)}</b>${due.has(b.key) ? ' <span class="pill warn">nu</span>' : ''}<div class="tiny muted">${(S.reconLast || {})[b.key] ? 'Senest ' + fmtDate(new Date(S.reconLast[b.key])) : 'Ikke afstemt endnu'}</div></span>
+      <select data-ch="recon-freq" data-id="${b.key}" style="width:auto;max-width:52%">${FREQS.map(([v, l]) => `<option value="${v}" ${reconFreq(b) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`).join('')}
+    ${anyWeek ? `<div class="between" style="padding:9px 0 2px;border-top:1px solid var(--line);margin-top:6px"><span class="small">Ugentlig påmindelse om</span><select data-ch="recon-day" style="width:auto">${WDAYS.map((n, k) => `<option value="${k}" ${(S.reconDay ?? 0) === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
+  </div>
+  <p class="tiny muted">Når det er tid, står der en lille besked på forsiden, næste gang du åbner appen.</p>
+  <div class="card soft small"><b>📅 Få påmindelsen på telefonen</b><p style="margin:6px 0 10px">Appen kan ikke selv sende beskeder, når den er lukket. Men du kan lægge påmindelserne i iPhone-kalenderen – så får du en besked kl. 19 på de rigtige dage.</p>
+    <a class="btn small" href="data:text/calendar;charset=utf-8,${encodeURIComponent(icsFile())}" download="afstem-med-banken.ics">Læg i kalenderen</a>
+    <p class="tiny muted" style="margin:8px 0 0">Tryk <i>Tilføj alle</i>, når iPhone spørger. Ændrer du tiderne her, så læg dem i igen og slet de gamle.</p></div>
+  ${log.length ? `<h2>Seneste afstemninger</h2><div class="card">${log.map(l => `<div style="padding:6px 0"><div class="small"><b>${fmtDate(new Date(l.ts))}</b></div><div class="tiny muted">${l.rows.map(r => `${esc(r.n)} ${r.diff === null ? kr(r.bank) : Math.abs(r.diff) < 10 ? '✓' : (r.diff < 0 ? '−' : '+') + kr(Math.abs(r.diff))}`).join(' · ')}</div></div>`).join('')}</div>` : ''}`;
 }
 function openCash(){
   const accs = varAccounts();
@@ -2096,7 +2235,7 @@ const ACT = {
   'inv-add': () => { S.invest.list.push({id: 'inv' + uid(), name: '', monthly: 0}); save(); rerenderKeep(); },
   'inv-del': el => { S.invest.list = S.invest.list.filter(x => x.id !== el.dataset.id); save(); rerenderKeep(); refreshAvail(); },
   'recon-open': openRecon, 'recon-check': reconCheck,
-  'recon-apply': () => reconApply(true), 'recon-skip': () => reconApply(false),
+  'recon-apply': () => reconApply(),
   'cash-open': openCash, 'cash-save': saveCash,
   'group-open': el => openGroup(el.dataset.g),
   'group-save': el => saveGroup(el.dataset.g),
@@ -2243,6 +2382,8 @@ document.addEventListener('change', e => {
   else if (t === 'dream-date'){ dreamById(id).date = el.value; }
   else if (t === 'hist-period'){ UI.histKey = el.value; render(); return; }
   else if (t === 'rep-period'){ UI.repKey = el.value; render(); return; }
+  else if (t === 'recon-freq'){ S.reconFreq = S.reconFreq || {}; S.reconFreq[id] = el.value; save(); rerenderKeep(); return; }
+  else if (t === 'recon-day'){ S.reconDay = Number(el.value); save(); rerenderKeep(); return; }
   save(); rerenderKeep();
 });
 document.addEventListener('keydown', e => {
