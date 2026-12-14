@@ -61,6 +61,16 @@ label.f{display:block;font-size:14px;color:var(--muted);margin:12px 0 5px}
 .hero .big{font-size:34px;font-weight:750;letter-spacing:-.02em;line-height:1.05;margin:2px 0}
 .hero .msg{font-size:14px;opacity:.9}
 .hero .mini{display:grid;grid-template-columns:1fr;gap:6px;margin-top:12px}
+.hero .rows{margin-top:12px;display:grid;gap:2px}
+.hero .hr{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:minmax(0,132px) 1fr auto;align-items:center;gap:10px;padding:7px 2px;border-top:1px solid rgba(255,255,255,.14)}
+.hero .hr:first-child{border-top:0}
+.hero .hr .n{font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero .hr .v{font-size:14.5px;font-weight:650;white-space:nowrap;text-align:right;min-width:70px}
+@media (max-width:350px){.hero .hr{grid-template-columns:minmax(0,108px) 1fr auto;gap:7px}.hero .hr .n,.hero .hr .v{font-size:13.5px}}
+.hero .hr .hb{height:7px;background:rgba(255,255,255,.2);border-radius:6px;overflow:hidden;position:relative}
+.hero .hr .hb i{display:block;height:100%;background:#fff;border-radius:6px}
+.hero .hr .hb i.a{background:#F1DFA6}.hero .hr .hb i.w{background:#F3C9A8}
+.hero .hr .hb b{position:absolute;top:0;bottom:0;width:2px;background:rgba(0,0,0,.35)}
 .hero .mini .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .hero .mini .st{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.2);white-space:nowrap}
 .hero .mini .st.w{background:#F3C9A8;color:#6B3A1E}
@@ -1367,10 +1377,13 @@ function nextNudge(){
 function vHome(){
   const d = dailyInfo();
   const allVar = activeItems().filter(it => it.kind === 'var');
-  const tiles = homeGroups().map(g => tile('group-open', `data-g="${g.key}"`, g.ic, g.name, g.sub || ''));
-  allVar.filter(it => it.fav && !inGroup(it)).forEach(it => tiles.push(tile('spend', `data-id="${it.id}"`, it.ic || ACC[accOf(it)].icon, itemTitle(it), '')));
-  if (feat('tools')) tiles.push(tile('cash-open', '', '💵', 'Kontanter', ''));
-  tiles.push(`<button class="qbtn more" data-act="more-open">＋ Andet …</button>`);
+  const allT = homeGroups().map(g => tile('group-open', `data-g="${g.key}"`, g.ic, g.name, g.sub || ''));
+  allVar.filter(it => it.fav && !inGroup(it)).forEach(it => allT.push(tile('spend', `data-id="${it.id}"`, it.ic || ACC[accOf(it)].icon, itemTitle(it), '')));
+  if (feat('tools')) allT.push(tile('cash-open', '', '💵', 'Kontanter', ''));
+  const tiles = allT.slice(0, allT.length > 6 ? 5 : 6);
+  UI.moreTiles = allT.slice(tiles.length);
+  if (allT.length > 6) tiles.push(`<button class="qbtn more" data-act="more-open">＋ ${UI.moreTiles.some(t => t.includes('data-g="diverse"')) ? 'Diverse og andet' : 'Andet'} …</button>`);
+  else tiles.push(`<button class="qbtn more" data-act="more-open">＋ Andet …</button>`);
   const dream = realDreams().find(x => x.saved < x.target) || buffer();
   const nearEnd = d.dl <= 4 && d.left > 50 && dream;
   const rDue = reconDue();
@@ -1389,6 +1402,8 @@ function vHome(){
       <div class="top" style="margin-top:5px"><span class="sub" style="margin:0">${budget > 0 ? `${krs(spent)} af ${kr(budget)}` : `${kr(spent)} brugt · sidste måneds overforbrug er trukket fra`}</span><span class="st ${cls}">${txt}</span></div></button>`; };
   const accMini = id => { const st = accStatus(id); return mini('acc-open', `data-id="${id}"`, ACC[id].icon, ACC[id].name, st.spent, st.budget); };
   const lp = postsFor(curPeriod().key, false).find(r => r.key === 'i:toej');
+  const row = (act, attr, ic, name, st) => { const spent = st.spent, budget = st.budget, left = budget - spent, pct = budget > 0 ? Math.min(100, Math.max(0, spent / budget * 100)) : (spent > 0 ? 100 : 0), [cls] = pace(spent, budget);
+    return `<button class="hr" data-act="${act}" ${attr}><span class="n">${ic} ${esc(name)}</span><span class="hb"><i class="${cls}" style="width:${pct}%"></i><b style="left:${(el * 100).toFixed(1)}%"></b></span><span class="v">${left < 0 ? '−' + kr(-left) : kr(left)}</span></button>`; };
   const gapSn = (S.snooze || {}).gap > Date.now();
   const nudge = nextNudge();
   const C = [
@@ -1413,20 +1428,15 @@ function vHome(){
   const slot = pick ? {pos: pick[3] || 'top', html: pick[2]()} : {pos: '', html: ''};
   return `
   <div class="between" style="margin-bottom:4px"><h1 style="font-size:25px;margin:0">Hej${S.name ? ' ' + esc(firstName(S.name)) : ''}</h1><span class="pill" style="white-space:nowrap">${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til løn</span></div>
-  ${slot.pos === 'top' ? slot.html : ''}
   <div class="hero">
     ${d.st.budget > 0 ? `<div class="lbl">Du kan bruge cirka</div><div class="big">${kr(Math.max(0, d.perDay))}</div><div class="msg">om dagen på fornøjelser · ${esc(shortMsg(d))}</div>`
       : `<div class="lbl">Hverdag</div><div class="big">${kr(accStatus('hverdag').left)}</div><div class="msg">tilbage til løn</div>`}
-    ${(() => { if (!feat('bank') && !feat('check')) return ''; const fb = reconDefs().find(b => b.key === 'forbrug'); if (!fb || fb.varIds.length < 2) return ''; const v = reconExpected(fb);
-      return `<button data-act="recon-open" style="all:unset;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;padding:9px 12px;border-radius:14px;background:rgba(255,255,255,.18);width:100%;box-sizing:border-box"><span style="font-size:13.5px">💳 Forbrug-kontoen burde vise</span><b style="font-size:16px;white-space:nowrap">${v < 0 ? '−' : ''}${kr(Math.abs(v))}</b></button>`; })()}
-    <div class="mini">${accMini('hverdag')}${accMini('tantfjas')}${lp ? mini('post-open', 'data-k="i:toej"', lp.ic, 'Lommepenge', lp.spent, lp.budget) : ''}</div>
+    <div class="rows">${row('acc-open', 'data-id="hverdag"', ACC.hverdag.icon, ACC.hverdag.name, accStatus('hverdag'))}${row('acc-open', 'data-id="tantfjas"', ACC.tantfjas.icon, ACC.tantfjas.name, accStatus('tantfjas'))}${lp ? row('post-open', 'data-k="i:toej"', lp.ic, 'Lommepenge', {spent: lp.spent, budget: lp.budget}) : ''}</div>
   </div>
-  <p class="tiny muted" style="margin:6px 2px 0">Den lille streg viser, hvor langt du er i måneden. Er bjælken kortere, ligger du godt. <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="overblik">Alle konti ›</button></p>
-  ${slot.pos === 'below' ? slot.html : ''}
+  ${Date.now() - (S.created || 0) < 7 * DAY ? `<p class="tiny muted" style="margin:6px 2px 0">Beløbet er det, der er tilbage. Den lille streg viser, hvor langt du er i måneden – er bjælken kortere, ligger du godt.` : `<p class="tiny muted" style="margin:6px 2px 0">`} <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="overblik">Alle konti ›</button></p>
+  ${slot.html ? `<div style="margin-top:12px">${slot.html}</div>` : ''}
   <h2 style="margin-top:16px">Hvad har du brugt?</h2>
   <div class="qgrid">${tiles.join('')}</div>
-  ${(() => { const rows = postsFor(curPeriod().key, false).filter(r => (r.budget > 0 || r.spent > 0) && r.key !== 'i:toej'); UI.postPk = null; UI.postBack = 'hjem';
-    return rows.length && feat('posts') ? `<h2 style="margin-top:20px">Dine poster</h2><div class="pgrid">${rows.map(postCard).join('')}</div>` : ''; })()}
 `;
 }
 /* konvolutter: hvad der (cirka) står på hver bankkonto lige nu */
@@ -1562,7 +1572,9 @@ function saveStart(){
 function moreSheet(){
   const items = activeItems().filter(it => it.kind === 'var');
   const groups = varAccounts().map(a => ({a, list: items.filter(it => accOf(it) === a.id)})).filter(g => g.list.length);
+  const extra = (UI.moreTiles || []);
   return `<h3>Andet</h3>
+    ${extra.length ? `<div class="qgrid" style="margin:8px 0 4px">${extra.join('')}</div>` : ''}
     <div class="btns" style="margin-top:6px"><button class="btn small soft" data-act="income-open">+ Penge ind</button><button class="btn small soft" data-act="move-open">Flyt mellem konti</button></div>
     <p class="small muted" style="margin-top:14px">Tryk på en kategori for at skrive, hvad du har brugt. ★ viser den på forsiden.</p>
     ${groups.map(g => `<div class="tiny muted" style="margin:14px 0 2px">${g.a.icon} ${g.a.name}</div>
