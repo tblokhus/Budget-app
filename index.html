@@ -897,8 +897,7 @@ function itemRow(it){
     <div class="amt"><input data-in="item-amt" data-id="${it.id}" inputmode="decimal" value="${it.amount || ''}" placeholder="0 kr.">${freqSelect('item-freq', it.id, it.freq)}</div>
     ${it.on && it.kind === 'fixed' && it.freq !== 'm' ? `<div style="grid-column:2" class="row small"><span class="muted">Betales første gang i</span><select data-ch="item-mstart" data-id="${it.id}" style="width:auto;padding:6px 28px 6px 10px;font-size:15px">${MONTHS.map((n, k) => `<option value="${k + 1}" ${(it.mStart || 1) === k + 1 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${it.on ? `<div style="grid-column:2" class="row small"><span class="muted">Betales</span><span class="seg" style="display:inline-flex;padding:2px"><button class="${it.kind === 'fixed' ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-kind" data-id="${it.id}" data-v="fixed">Automatisk</button><button class="${it.kind === 'var' ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-kind" data-id="${it.id}" data-v="var">Med knap</button></span></div>` : ''}
-    ${it.on && canToggleReserve(it) ? `<div style="grid-column:2" class="row small"><span class="muted">Pengene</span><span class="seg" style="display:inline-flex;padding:2px"><button class="${isReserve(it) ? '' : 'on'}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-save" data-id="${it.id}" data-v="0">Løbende</button><button class="${isReserve(it) ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-save" data-id="${it.id}" data-v="1">Til side</button></span></div>` : ''}
-    ${it.on && canRoll(it) ? `<div style="grid-column:2" class="row small"><span class="muted">Ny måned</span><span class="seg" style="display:inline-flex;padding:2px"><button class="${isRoll(it) ? '' : 'on'}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-roll" data-id="${it.id}" data-v="0">Start forfra</button><button class="${isRoll(it) ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-roll" data-id="${it.id}" data-v="1">Gem resten</button></span></div>` : ''}
+    ${it.on ? modeRow(it) : ''}
     ${it.on && feat('bank') ? `<div style="grid-column:2" class="row small"><span class="muted">Betales fra</span>${bankSelect(it)}</div>` : ''}
     ${it.on && !it.custom && it.touched ? `<div style="grid-column:2"><button class="btn link tiny" style="padding:0;font-weight:500;color:var(--muted)" data-act="item-est" data-id="${it.id}">Ved ikke – brug et skøn</button></div>` : ''}
   </div>`;
@@ -1130,7 +1129,15 @@ const canToggleReserve = it => canReserve(it) && itemBank(it) === 'forbrug';
 const offBudget = it => savMapped(it) || isReserve(it);
 const reserveItems = () => activeItems().filter(isReserve);
 /* "gem resten": posten nulstilles ikke ved ny måned – det, der er tilbage, bliver stående (lommepenge, barnets penge) */
-const canRoll = it => !!it && it.kind === 'var' && (it.freq || 'm') === 'm' && !offBudget(it);
+const canRoll = it => !!it && it.kind === 'var' && !offBudget(it);
+const itemMode = it => isReserve(it) ? 'save' : isRoll(it) ? 'roll' : 'month';
+function modeRow(it){
+  const three = canToggleReserve(it);
+  if (!three && !canRoll(it)) return '';
+  const opts = [['month', 'Pr. måned'], ['roll', 'Gem resten'], ...(three ? [['save', 'Spar op']] : [])], m = itemMode(it);
+  const help = {month: 'Nulstilles hver måned – resten går til månedsafslutningen.', roll: 'Det, du ikke bruger, bliver stående og vokser.', save: 'Spares op til regningen kommer – ligger under Sat til side.'}[m];
+  return `<div style="grid-column:2" class="small"><div class="muted">Pengene</div><span class="seg" style="display:grid;grid-template-columns:repeat(${opts.length},minmax(0,1fr));padding:2px;margin-top:4px">${opts.map(([v, l]) => `<button class="${m === v ? 'on' : ''}" style="padding:6px 4px;font-size:13px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis" data-act="item-mode" data-id="${it.id}" data-v="${v}">${l}</button>`).join('')}</span><div class="tiny muted" style="margin-top:3px">${help}</div></div>`;
+}
 const isRoll = it => canRoll(it) && (it.roll !== undefined ? !!it.roll : !!it.person);
 function rollCarry(it){
   if (!isRoll(it)) return 0;
@@ -1800,7 +1807,7 @@ function nextNudge(){
 }
 /* Mad og husholdning uden lommepenge (de vises på deres egen linje) */
 function foodStatus(pk = curPeriod().key){
-  const st = accStatus('hverdag', pk), ps = activeItems().filter(it => it.kind === 'var' && (it.person || it.id === 'diverse' || isRoll(it)) && accOf(it) === 'hverdag' && !offBudget(it));
+  const st = accStatus('hverdag', pk), ps = activeItems().filter(it => it.kind === 'var' && (it.person || it.id === 'diverse') && accOf(it) === 'hverdag' && !offBudget(it));
   const pb = ps.reduce((x, it) => x + postLeft(it, pk).budget, 0), psp = ps.reduce((x, it) => x + postLeft(it, pk).spent, 0);
   const budget = st.budget - pb, spent = st.spent - psp; return {budget, spent, left: budget - spent};
 }
@@ -3078,6 +3085,10 @@ const ACT = {
   'move-posts': openMovePosts, 'bal-open': openBalances, 'bal-save': saveBalances, 'bank-info': el => openBankInfo(el.dataset.k), 'ca-new': () => openCustomAcc(null), 'ca-save': el => saveCustomAcc(el.dataset.k || null), 'ca-del': el => { closeSheet(); delCustomAcc(el.dataset.k); }, 'bank-del': el => { closeSheet(); delBankAcc(el.dataset.k); },
   'res-open': openReserves, 'res-item': el => openResItem(el.dataset.id), 'res-set': el => openResItem(el.dataset.id, true), 'res-set-save': el => saveResSet(el.dataset.id),
   'news-res': el => { S.news = {...(S.news || {}), res: false}; save(); if (el.dataset.go) openReserves(); rerenderKeep(); },
+  'item-mode': el => { const it = itemById(el.dataset.id), v = el.dataset.v; if (!it || itemMode(it) === v) return;
+    if (v === 'save'){ it.save = true; it.saveSince = Date.now(); it.saveStart = 0; it.roll = false; delete it.rollSince; }
+    else { it.save = false; delete it.saveSince; delete it.saveStart; it.roll = v === 'roll'; if (v === 'roll') it.rollSince = Date.now(); else delete it.rollSince; }
+    save(); rerenderKeep(); toast({month: `${esc(it.name)} starter forfra hver måned.`, roll: `${esc(it.name)}: det, du ikke bruger, bliver stående og vokser.`, save: `${esc(it.name)} spares nu op under Sat til side.`}[v]); },
   'item-roll': el => { const it = itemById(el.dataset.id), on = el.dataset.v === '1'; if (!it || isRoll(it) === on) return;
     it.roll = on; if (on) it.rollSince = Date.now(); else delete it.rollSince;
     save(); rerenderKeep(); toast(on ? `${esc(it.name)}: det, du ikke bruger, bliver stående og vokser.` : `${esc(it.name)} starter forfra hver måned.`); },
