@@ -297,6 +297,7 @@ const ACC = Object.fromEntries(ACCOUNTS.map(a => [a.id, a]));
 /* ---------- skabelon: udgiftsposter ---------- */
 // kind: 'fixed' = regning der trækkes automatisk, 'var' = noget man køber løbende (bliver til en knap)
 const T = (g, id, name, amount, freq, acc, kind, on, info, extra = {}) => ({g, id, name, amount, freq, acc, kind, on, info, ...extra});
+const KID_INFO = 'Tøj, sko, fritid, udflugter, fødselsdage og det, barnet ellers skal have. Lommepenge er en post for sig.';
 const TEMPLATE = [
   T('bolig','husleje','Husleje',6500,'m','regninger','fixed',true,'Det du betaler til udlejer hver måned. Står i lejekontrakten.', {cond:'leje'}),
   T('bolig','boligafgift','Boligafgift',4500,'m','regninger','fixed',true,'Det du betaler til andelsforeningen hver måned.', {cond:'andel'}),
@@ -361,7 +362,7 @@ const TEMPLATE = [
   T('boern','institution','Institution / SFO',2000,'m','boern','fixed',true,'Tjek om du kan få friplads- eller søskendetilskud hos kommunen.', {cond:'kids'}),
   T('boern','fritid','Fritidsaktiviteter',300,'m','boern','fixed',true,'', {cond:'kids'}),
   T('boern','lommepenge','Lommepenge',200,'m','boern','fixed',true,'', {cond:'kids'}),
-  T('boern','boernandet','Andet til børnene',300,'m','boern','var',true,'Fødselsdage, udflugter, skoleting.', {ic:'🎈', cond:'kids'}),
+  T('boern','boernandet','Andet til børnene',300,'m','boern','var',false,'Fødselsdage, udflugter, skoleting.', {ic:'🎈', cond:'kids'}),
 ];
 const FAVORITES = ['mad','toej','toej_a2','braendstof'];
 const REMEMBER = ['billaan','grundejer','husvarme','vinduespudser','loensikring','sygeforsikring','afbetaling','netflix','viaplay','max','disney','tv2play','spotify','icloud','fitness','frisor','negle','tandlaege','briller','linser','gaver','indbo','fagforening','akasse','sulan'];
@@ -455,6 +456,16 @@ function migrate(d){
     }
   }
   s._res3 = true;
+  if (!d._kid1){
+    const kids = ((s.household || {}).kids || []), kitems = kids.map(k => s.items.find(i => i.id === 'kid_' + k.id)).filter(Boolean);
+    kitems.forEach(i => { if (i.name === 'Forbrug') i.name = 'Tøj og andet'; i.info = KID_INFO; });
+    const bo = s.items.find(i => i.id === 'boernandet');
+    if (bo && bo.on && d.setupDone && kitems.length){
+      const m = (bo.amount || 0) / ({m: 1, q: 3, h: 6, y: 12}[bo.freq || 'm'] || 1), part = Math.round(m / kitems.length);
+      kitems.forEach(i => { i.amount = (i.amount || 0) + part; i.touched = true; }); bo.on = false;
+    }
+  }
+  s._kid1 = true;
   if (!d.features) s.features = {level: d.setupDone ? 3 : 1, on: {}};
   if (!s.snooze) s.snooze = {};
   if (s.salaryOnForbrug === undefined) s.salaryOnForbrug = !(d.bankAck && d.bankAck.forbrug !== undefined);
@@ -487,9 +498,11 @@ function syncPersons(){
   h.kids.forEach(k => {
     const id = 'kid_' + k.id;
     let it = itemById(id);
-    const amount = roundUp(400 * (k.share ?? 1), 50);
-    if (!it){ S.items.push({g:'boern', id, name:'Forbrug', amount, freq:'m', acc:'boern', kind:'var', on:true, info:'Tøj, sko og det, barnet ellers skal have.', ic:'🧒', person:k.id, cond:'kid:' + k.id, fav:true}); }
+    const amount = roundUp(600 * (k.share ?? 1), 50);
+    if (!it){ S.items.push({g:'boern', id, name:'Tøj og andet', amount, freq:'m', acc:'boern', kind:'var', on:true, info:KID_INFO, ic:'🧒', person:k.id, cond:'kid:' + k.id, fav:true}); }
     else if (!it.touched) it.amount = amount;
+    const lid = 'kidlp_' + k.id;
+    if (!itemById(lid)) S.items.push({g:'boern', id: lid, name:'Lommepenge', amount: 0, freq:'m', acc:'boern', kind:'fixed', on:false, info:'Et fast beløb, der hver måned overføres til barnets egen konto. Slå til og skriv beløbet.', ic:'🪙', person:k.id, cond:'kid:' + k.id});
   });
 }
 let saveTimer = null;
@@ -1532,7 +1545,7 @@ const TAGS = {
   tantfjas: [TG('cafe','Café','☕','cafe'), TG('takeaway','Takeaway','🍜','takeaway'), TG('restaurant','Restaurant','🍽️','takeaway'), TG('oplevelser','Biograf og oplevelser','🎬','oplevelser'), TG('shopping','Shopping','🛍️','smaating'), TG('gaver','Gaver','🎁','gaver')],
   pleje: [TG('frisor','Frisør','✂️','frisor'), TG('hudpleje','Hudpleje og produkter','🧴','hudpleje'), TG('tandlaege','Tandlæge','🦷','tandlaege'), TG('negle','Negle og skønhed','💅','negle'), TG('briller','Briller og linser','👓','briller'), TG('traening','Træning','🏃',null)],
   lomme: [TG('toej','Tøj og sko','👕',null), TG('hobby','Hobby og garn','🧶',null), TG('boeger','Bøger og blade','📚',null), TG('accessories','Taske og accessories','👜',null), TG('elektronik','Elektronik og tilbehør','🎧',null), TG('andet','Andet personligt','✨',null)],
-  kid: [TG('toej','Tøj og sko','👕',null), TG('fritid','Fritid','⚽',null), TG('skole','Skole og udflugt','🎒',null), TG('lomme','Lommepenge','🪙',null), TG('slik','Snacks og slik','🍬',null)],
+  kid: [TG('toej','Tøj og sko','👕',null), TG('fritid','Fritid','⚽',null), TG('skole','Skole og udflugt','🎒',null), TG('fodsel','Fødselsdage og gaver','🎈',null), TG('slik','Snacks og slik','🍬',null)],
   bil: [TG('braendstof','Brændstof/opladning','⛽','braendstof'), TG('parkering','Parkering','🅿️',null), TG('vask','Bilvask','🧽',null), TG('service','Service og dæk','🔧','service')],
 };
 const ownItem = id => { const it = itemById(id); return it && it.on && condOk(it.cond) ? it : null; };
@@ -1935,7 +1948,7 @@ function openGroup(k){
   const gRes = reserveItems().filter(i => (G.key === 'pleje' && i.g === 'pleje') || (G.item && i.id === G.item));
   if (gRes.length){ const l = gRes.reduce((x, i) => x + itemReserve(i).left, 0); head = `Sat til side · ${l < 0 ? kr(-l) + ' mangler' : kr(l) + ' klar'}`; }
   else if (G.item && !(monthly(itemById(G.item)) > 0)) head = `${esc(itemById(G.item).name)} · sæt et beløb under Budget`;
-  else if (G.item){ const it = itemById(G.item), sp = S.entries.filter(e => e.p === curPeriod().key && e.type === 'expense' && e.item === G.item).reduce((x, e) => x + e.amount, 0), l = monthly(it) - sp; head = `${esc(it.name)} · ${l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'}`; }
+  else if (G.item){ const it = itemById(G.item), sp = S.entries.filter(e => e.p === curPeriod().key && e.type === 'expense' && e.item === G.item).reduce((x, e) => x + e.amount, 0), l = monthly(it) - sp; head = `${l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'} denne måned`; }
   UI.chip = G.def || null; UI.grp = k;
   openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${head}</div></div></div>
     <input id="amt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
