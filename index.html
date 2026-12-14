@@ -264,13 +264,17 @@ const ACCOUNTS = [
   {id:'tantfjas', name:'Fornøjelser', icon:'☕', kind:'var', core:true, card:true,
    desc:'Café, biograf og små glæder – penge du må bruge uden dårlig samvittighed.'},
   {id:'buffer', name:'Buffer', icon:'🛟', kind:'saving', core:true, card:false,
-   desc:'Til det uventede, så en uventet regning ikke vælter det hele.'},
+   desc:'Et fast sikkerhedsnet til det uventede. Den skal du altid have – og fylde op igen, når du har brugt af den.'},
+  {id:'rejse', name:'Rejse', icon:'✈️', kind:'saving', core:true, card:false,
+   desc:'Et fast beløb hver måned til ferier og ture – så ferien er betalt, før du tager af sted.'},
+  {id:'opsparing', name:'Opsparing', icon:'💰', kind:'saving', core:true, card:false,
+   desc:'Penge til noget ekstra, du får lyst til – møbler, en god jakke. Her havner overskuddet, når bufferen er fyldt.'},
   {id:'droemme', name:'Drømme', icon:'✨', kind:'saving', core:true, card:false,
-   desc:'Opsparing til dine drømme. Én konto i banken – flere krukker i appen.'},
+   desc:'Store mål med beløb og dato, f.eks. udbetaling til et sommerhus. Dem rører du ikke, før målet er nået.'},
   {id:'invest', name:'Investering', icon:'📈', kind:'saving', core:false, card:false, invest:true,
    desc:'Fast månedlig overførsel til f.eks. en aktiesparekonto.'},
   {id:'bil', name:'Bil', icon:'🚗', kind:'mixed', fallback:'regninger', card:true,
-   desc:'Alt om bilen: lån, forsikring, brændstof og service samlet ét sted.'},
+   desc:'Forsikring, ejerafgift, lån, service og reparationer. Brændstof og opladning betales med kortet på Forbrug.'},
   {id:'boern', name:'Børn', icon:'🧸', kind:'mixed', fallback:'hverdag', card:true,
    desc:'Institution, tøj, aktiviteter og lommepenge.'},
   {id:'pleje', name:'Personlig pleje', icon:'🧴', kind:'mixed', fallback:'hverdag', card:true,
@@ -382,8 +386,10 @@ function defaultState(){
     enabled: {bil: false, boern: false, pleje: false, gaver: false},
     items: TEMPLATE.map(x => ({...x, fav: FAVORITES.includes(x.id)})),
     maxStep: 0,
-    dreams: [{id:'buffer', name:'Buffer', emoji:'🛟', target:15000, monthly:500, saved:0, isBuffer:true}],
-    entries: [], carry: {}, history: {}, lastPeriod: null, checklist: {}, bankAck: {}, bankSplit: {}, bankCard: {}, dreamSplit: false, balanced: 0,
+    dreams: [{id:'buffer', name:'Buffer', emoji:'🛟', target:15000, monthly:500, saved:0, isBuffer:true},
+      {id:'rejse', pot:'rejse', name:'Rejse', emoji:'✈️', monthly:500, saved:0, target:0, on:true},
+      {id:'opsparing', pot:'opsparing', name:'Opsparing', emoji:'💰', monthly:300, saved:0, target:0, on:true}],
+    entries: [], carry: {}, history: {}, lastPeriod: null, checklist: {}, bankAck: {}, bankSplit: {boern: true, bil: true, rejse: true, droemme: true}, bankCard: {}, dreamSplit: false, envNames: {}, balanced: 0,
     backup: {lastFile: 0, cloud: null},
     invest: {on: false, list: [{id: 'inv1', name: 'Aktiesparekonto', monthly: 500}]},
   };
@@ -411,13 +417,17 @@ function migrate(d){
   TEMPLATE.forEach(t => { if (!have.has(t.id)) s.items.push({...t, on: false}); });
   s.items.forEach(i => { const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.cond = t.cond; if (i.mStart === undefined && t.mStart) i.mStart = t.mStart; } });
   if (!d.bankSplit){
-    if (d.setupDone) s.news = {...(d.news || {}), bank: true};
     const bc = d.bankCards !== undefined ? d.bankCards : (Object.keys(d.checklist || {}).length ? 'each' : 1);
     s.bankSplit = {}; s.bankCard = {}; s.dreamSplit = false;
     if (bc === 2){ s.bankSplit.tantfjas = true; s.bankCard.tantfjas = true; }
     if (bc === 'each') ['tantfjas', 'boern', 'bil', 'pleje', 'gaver'].forEach(id => { s.bankSplit[id] = true; s.bankCard[id] = ['tantfjas', 'boern', 'bil', 'pleje'].includes(id); });
   }
   delete s.bankCards;
+  /* konvolut-model: Rejse og Opsparing som puljer */
+  ['rejse', 'opsparing'].forEach(k => { if (!s.dreams.some(x => x.pot === k)) s.dreams.push({id: k, pot: k, name: k === 'rejse' ? 'Rejse' : 'Opsparing', emoji: k === 'rejse' ? '✈️' : '💰', monthly: k === 'rejse' ? 500 : 300, saved: 0, target: 0, on: !d.setupDone}); });
+  if (!s.envNames) s.envNames = {};
+  if (d.setupDone && !d._env2){ s.bankSplit = {...s.bankSplit}; if (s.bankSplit.droemme === undefined) s.bankSplit.droemme = true; s.news = {...(d.news || {}), bank: false, env: true}; }
+  s._env2 = true;
   if (!s.bankAck){ s.bankAck = {}; }
   const RENAME = {'Hudpleje og makeup': 'Hudpleje og plejeprodukter', 'Negle': 'Negle og skønhed', 'Briller eller linser': 'Briller og linser (køb selv)'};
   s.items.forEach(i => { if (RENAME[i.name]){ const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.name = t.name; i.ic = t.ic; i.info = t.info; } } });
@@ -482,7 +492,11 @@ const activeIncome = () => S.income.filter(i => i.on && condOk(i.cond));
 const itemById = id => S.items.find(i => i.id === id);
 const dreamById = id => S.dreams.find(d => d.id === id);
 const buffer = () => S.dreams.find(d => d.isBuffer);
-const realDreams = () => S.dreams.filter(d => !d.isBuffer);
+const realDreams = () => S.dreams.filter(d => !d.isBuffer && !d.pot);
+const pot = id => S.dreams.find(d => d.pot === id);
+const potOn = id => { const d = pot(id); return !!(d && d.on); };
+const bufferFull = () => { const b = buffer(); return !!(b && b.target > 0 && (b.saved || 0) >= b.target); };
+const savingDreams = () => S.dreams.filter(d => d.isBuffer || !d.pot || d.on);
 
 function monthsUntil(ym){
   if (!ym) return 12;
@@ -491,6 +505,8 @@ function monthsUntil(ym){
   return Math.max(1, (y * 12 + (m - 1)) - (n.getFullYear() * 12 + n.getMonth()));
 }
 function dreamMonthly(d){
+  if (d.pot === 'rejse') return d.on ? (d.monthly || 0) : 0;
+  if (d.pot === 'opsparing'){ if (!d.on) return 0; const b = buffer(); return (d.monthly || 0) + (b && bufferFull() ? (b.monthly || 0) : 0); }
   if (d.fixed) return d.monthly || 0;
   if ((d.saved || 0) >= (d.target || 0)) return 0;
   if (d.isBuffer) return d.monthly || 0;
@@ -502,6 +518,8 @@ function totals(){
   activeItems().forEach(it => { per[accOf(it)] += monthly(it); });
   per.buffer = dreamMonthly(buffer() || {});
   per.droemme = realDreams().reduce((s, d) => s + dreamMonthly(d), 0);
+  per.rejse = pot('rejse') ? dreamMonthly(pot('rejse')) : 0;
+  per.opsparing = pot('opsparing') ? dreamMonthly(pot('opsparing')) : 0;
   per.invest = S.invest && S.invest.on ? S.invest.list.reduce((a, x) => a + (x.monthly || 0), 0) : 0;
   const out = Object.values(per).reduce((a, b) => a + b, 0);
   return {inc, per, out, rest: inc - out};
@@ -844,11 +862,18 @@ function wDreams(){
   <p class="lead">Et budget handler ikke om at spare for at spare. Det handler om at have råd til det, der betyder noget for dig.</p>
   <h2>🛟 Først: en buffer</h2>
   <div class="card">
-    <p class="small">En buffer er penge til det uventede – en tandlægeregning, en ødelagt telefon. Med en buffer behøver én uventet regning ikke at vælte det hele. ${(buffer() || {}).target && Math.abs((buffer() || {}).target - roundUp(fixedMonth, 500)) > 999 ? `Start gerne med målet herunder. På sigt er én måneds udgifter godt – for dig ca. ${kr(roundUp(fixedMonth, 500))}.` : `Et godt mål er cirka én måneds udgifter – for dig ca. ${kr(roundUp(fixedMonth, 500))}.`}</p>
+    <p class="small">En buffer er penge til det uventede – en tandlægeregning, en ødelagt telefon. Med en buffer behøver én uventet regning ikke at vælte det hele. ${(buffer() || {}).target && Math.abs((buffer() || {}).target - roundUp(fixedMonth, 500)) > 999 ? `Start gerne med målet herunder. På sigt er én måneds udgifter godt – for dig ca. ${kr(roundUp(fixedMonth, 500))}` : `Et godt mål er cirka én måneds udgifter – for dig ca. ${kr(roundUp(fixedMonth, 500))}`}</p>
     <div class="row"><div class="grow"><label class="f">Mål</label><input data-in="dream" data-id="buffer" data-f="target" inputmode="decimal" value="${b.target || ''}"></div>
     <div class="grow"><label class="f">Pr. måned</label><input data-in="dream" data-id="buffer" data-f="monthly" inputmode="decimal" value="${b.monthly || ''}"></div></div>
     <label class="f">Har du allerede noget sparet op?</label><input data-in="dream" data-id="buffer" data-f="saved" inputmode="decimal" value="${b.saved || ''}" placeholder="0 kr.">
   </div>
+  ${['rejse', 'opsparing'].map(k => { const d = pot(k); if (!d) return ''; return `<h2>${d.emoji} ${esc(d.name)}</h2>
+  <div class="card">
+    <div class="item ${d.on ? '' : 'off'}" style="grid-template-columns:auto 1fr">${rowToggle('pot-on', k, d.on)}
+      <div><div class="iname">${k === 'rejse' ? 'Spar op til ferier og ture' : 'Penge til noget ekstra'}</div><div class="isub">${k === 'rejse' ? 'Et fast beløb hver måned, så ferien er betalt, før du tager af sted.' : 'Til det, du får lyst til – møbler, en god jakke. Når bufferen er fyldt, går dens beløb også hertil.'}</div></div></div>
+    ${d.on ? `<div class="row"><div class="grow"><label class="f">Pr. måned</label><input data-in="dream" data-id="${d.id}" data-f="monthly" inputmode="decimal" value="${d.monthly || ''}"></div>
+    <div class="grow"><label class="f">Sparet op nu</label><input data-in="dream" data-id="${d.id}" data-f="saved" inputmode="decimal" value="${d.saved || ''}" placeholder="0 kr."></div></div>` : ''}
+  </div>`; }).join('')}
   <h2>📈 Fast investering</h2>
   <div class="card">
     <div class="item ${S.invest.on ? '' : 'off'}" style="grid-template-columns:auto 1fr">
@@ -880,7 +905,7 @@ function dreamSub(d){
   if (m === 0) return '✓ Du har allerede pengene.';
   return `Du skal lægge <b>${kr(m)}</b> til side om måneden.`;
 }
-const STEP_FOR_ACC = {regninger:'regninger', hverdag:'hverdag', pleje:'hverdag', tantfjas:'tantfjas', gaver:'tantfjas', bil:'bil', boern:'boern', buffer:'droemme', droemme:'droemme'};
+const STEP_FOR_ACC = {regninger:'regninger', hverdag:'hverdag', pleje:'hverdag', tantfjas:'tantfjas', gaver:'tantfjas', bil:'bil', boern:'boern', buffer:'droemme', droemme:'droemme', rejse:'droemme', opsparing:'droemme', invest:'droemme'};
 function wOverview(){
   const t = totals();
   const rows = ACCOUNTS.filter(a => t.per[a.id] > 0).map(a => `<tr class="go" data-act="goto-name" data-s="${STEP_FOR_ACC[a.id]}"><td>${a.icon} ${a.name}</td><td class="r">${kr(t.per[a.id])}</td></tr>`).join('');
@@ -922,53 +947,70 @@ function bankPlan(){
 function transferDay(){
   return S.payday.mode === 'last' ? 'samme dag som lønnen går ind (sidste hverdag i måneden)' : `samme dag som lønnen går ind (d. ${S.payday.day}. – eller hverdagen før, hvis det er en weekend)`;
 }
-/* bankkonti ("konvolutter"): hvilke af appens konti der er en selvstændig konto i banken */
-const SPLITTABLE = ['tantfjas', 'boern', 'bil', 'pleje', 'gaver'];
+/* bankkonti ("konvolutter"): hvilke konti man har i banken, og hvor hver post betales fra */
+const ITEM_SPLIT = ['boern', 'bil', 'tantfjas', 'pleje', 'gaver'];
+const SAVE_SPLIT = ['rejse', 'droemme'];
+const SPLITTABLE = [...ITEM_SPLIT, ...SAVE_SPLIT];
 const isOwn = id => !!(S.bankSplit || {})[id];
-function bankTargetFixed(acc){ return ['buffer', 'droemme', 'invest'].includes(acc) ? acc : isOwn(acc) ? acc : 'regninger'; }
+const hasOwnCard = id => isOwn(id) && !!(S.bankCard || {})[id];
+const envName = k => (S.envNames || {})[k] || (k === 'forbrug' ? 'Forbrug' : ACC[k] ? ACC[k].name : k);
+function applyEnvNames(){ Object.entries(S.envNames || {}).forEach(([k, v]) => { if (!v) return; if (ACC[k]) ACC[k].name = v; const d = pot(k); if (d) d.name = v; if (k === 'buffer' && buffer()) buffer().name = v; }); }
+function openEnvRename(k){
+  openSheet(`<h3>Omdøb konto</h3><p class="small muted">Brug det navn, kontoen har i din bank – så er det let at finde rundt.</p>
+    <input id="envNm" value="${esc(envName(k))}" maxlength="30">
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="env-rename-save" data-k="${k}">Gem</button></div>`);
+  setTimeout(() => { const i = $('#envNm'); if (i){ i.focus(); i.select(); } }, 50);
+}
+function bankTargetFixed(acc){ return ['buffer', 'droemme', 'invest', 'rejse', 'opsparing'].includes(acc) ? acc : ITEM_SPLIT.includes(acc) && isOwn(acc) ? acc : 'regninger'; }
+function cardBank(acc){ return ITEM_SPLIT.includes(acc) && hasOwnCard(acc) ? acc : 'forbrug'; }
+/* månedlige køb betales med kortet; sjældne udgifter (tandlæge, service) ligger i konvolutten, hvis den findes */
+function itemBank(it){
+  const a = accOf(it);
+  if (it.kind === 'fixed') return bankTargetFixed(a);
+  if ((it.freq || 'm') === 'm') return cardBank(a);
+  return ITEM_SPLIT.includes(a) && isOwn(a) ? a : 'forbrug';
+}
+function entryBank(e){ const it = itemById(e.item); return it ? itemBank(it) : cardBank(e.acc); }
+function savingBank(kind, d){
+  if (kind === 'rejse') return isOwn('rejse') ? 'rejse' : 'opsparing';
+  if (kind === 'dream') return isOwn('droemme') ? (S.dreamSplit ? 'dream:' + d.id : 'droemme') : 'opsparing';
+  return kind;
+}
 function bankAccounts(){
-  const plan = bankPlan(), R = x => Math.round(x);
-  const fixedOf = id => activeItems().filter(i => i.kind === 'fixed' && accOf(i) === id).reduce((s, i) => s + monthly(i), 0);
-  const out = [], by = {};
-  const put = (key, name, icon, card, what) => by[key] || (by[key] = out[out.push({key, name, icon, amount: 0, card, what, parts: [], fixed: [], varIds: []}) - 1]);
-  put('regninger', ACC.regninger.name, '🧾', false, '');
-  put('forbrug', 'Forbrug', '💳', true, '');
-  plan.forEach(p => {
-    const id = p.a.id;
-    if (id === 'buffer' || id === 'invest'){ out.push({key: id, name: p.a.name, icon: p.a.icon, amount: R(p.amount), what: p.what, card: false, fixed: [], varIds: []}); return; }
-    if (id === 'droemme'){
-      if (S.dreamSplit) realDreams().filter(d => dreamMonthly(d) > 0 || (d.saved || 0) > 0).forEach(d => out.push({key: 'dream:' + d.id, name: d.name || 'Drøm', icon: d.emoji || '🌱', amount: R(dreamMonthly(d)), what: d.fixed ? 'Fast opsparing' : `Mål: ${kr(d.target || 0)}`, card: false, fixed: [], varIds: [], dream: d.id}));
-      else out.push({key: id, name: p.a.name, icon: p.a.icon, amount: R(p.amount), what: p.what, card: false, fixed: [], varIds: []});
-      return;
-    }
-    if (id !== 'regninger' && id !== 'hverdag' && isOwn(id)){
-      const c = !!(S.bankCard || {})[id] && p.card;
-      out.push({key: id, name: p.a.name, icon: p.a.icon, amount: R(p.amount), what: p.what, card: c, fixed: p.fixed, varIds: activeItems().some(i => i.kind === 'var' && accOf(i) === id) ? [id] : []});
-      return;
-    }
-    const fx = fixedOf(id), vr = p.amount - fx;
-    if (fx > 0.5){ const r = by.regninger; r.amount += fx; r.fixed.push(...p.fixed); if (!r.parts.includes(p.a.name)) r.parts.push(p.a.name); }
-    if (vr > 0.5){ const c = by.forbrug; c.amount += vr; c.parts.push(p.a.name); c.varIds.push(id); }
-  });
-  by.regninger.what = 'Alle faste regninger' + (by.regninger.parts.length > 1 ? ` (også de faste dele af ${by.regninger.parts.filter(x => x !== ACC.regninger.name).join(', ')})` : '');
-  by.forbrug.what = by.forbrug.parts.length > 1 ? `Dit betalingskort og MobilePay. Dækker ${by.forbrug.parts.join(', ')} – appen holder styr på, hvad der er til hvad.` : 'Dit betalingskort og MobilePay til det daglige.';
-  out.forEach(b => { if (b.card && b.key !== 'forbrug') b.what = `Eget kort. ${b.what}`; });
-  return out.filter(b => b.amount >= 1 || b.key === 'forbrug').map(b => ({...b, amount: R(b.amount)}));
+  const R = x => Math.round(x), out = [], by = {};
+  const put = (key, name, icon, what = '') => by[key] || (by[key] = out[out.push({key, name, icon, amount: 0, what, fixed: [], items: [], varIds: [], pots: [], card: false}) - 1]);
+  put('regninger', envName('regninger'), '🧾');
+  const fb = put('forbrug', envName('forbrug'), '💳'); fb.card = true;
+  ITEM_SPLIT.filter(id => isOwn(id) && accEnabled(id)).forEach(id => { const b = put(id, envName(id), ACC[id].icon); b.card = hasOwnCard(id); });
+  activeItems().forEach(it => { const k = itemBank(it), b = by[k] || put(k, envName(k), ACC[k] ? ACC[k].icon : '•'); b.amount += monthly(it); b.items.push(it); if (it.kind === 'fixed') b.fixed.push(it); });
+  varAccounts().forEach(a => { const b = by[cardBank(a.id)]; if (b && !b.varIds.includes(a.id)) b.varIds.push(a.id); });
+  const addPot = (k, d, name, icon) => { const b = by[k] || put(k, name, icon); b.amount += dreamMonthly(d); b.pots.push(d); };
+  const bf = buffer(); if (bf) addPot('buffer', bf, envName('buffer'), '🛟');
+  if (potOn('rejse')) addPot(savingBank('rejse'), pot('rejse'), envName(savingBank('rejse')), isOwn('rejse') ? '✈️' : '💰');
+  if (potOn('opsparing')) addPot('opsparing', pot('opsparing'), envName('opsparing'), '💰');
+  realDreams().filter(d => dreamMonthly(d) > 0 || (d.saved || 0) > 0).forEach(d => { const k = savingBank('dream', d); addPot(k, d, k.startsWith('dream:') ? (d.name || 'Drøm') : envName(k), k.startsWith('dream:') ? (d.emoji || '🌱') : k === 'opsparing' ? '💰' : '✨'); });
+  if (S.invest && S.invest.on){ const t = S.invest.list.reduce((a, x) => a + (x.monthly || 0), 0); if (t > 0){ const b = put('invest', envName('invest'), '📈'); b.amount = t; b.what = S.invest.list.map(x => `${x.name || 'Investering'} (${kr(x.monthly)})`).join(', '); } }
+  /* forklaringer */
+  const names = list => [...new Set(list)].slice(0, 5).join(', ') + (list.length > 5 ? ' m.m.' : '');
+  by.regninger.what = 'Faste regninger via Betalingsservice' + (by.regninger.fixed.length ? `: ${names(by.regninger.fixed.map(i => i.name))}` : '');
+  fb.what = `Dit betalingskort og Apple Pay til alt det daglige${fb.varIds.length > 1 ? ` – ${fb.varIds.map(id => ACC[id].name).join(', ')}` : ''}. Appen holder styr på, hvad der er til hvad.`;
+  ITEM_SPLIT.forEach(id => { const b = by[id]; if (!b) return; const fx = b.fixed.map(i => i.name), rare = b.items.filter(i => i.kind === 'var' && (i.freq || 'm') !== 'm').map(i => i.name), daily = b.items.filter(i => i.kind === 'var' && (i.freq || 'm') === 'm').map(i => i.name);
+    b.what = [fx.length ? `Faste: ${names(fx)}` : '', rare.length ? `Sparer op til: ${names(rare)}` : '', b.card && daily.length ? `Med eget kort: ${names(daily)}` : ''].filter(Boolean).join(' · ') || ACC[id].desc; });
+  out.forEach(b => { if (b.pots.length && !b.what){ b.what = b.key === 'buffer' ? 'Sikkerhedsnet – rør den kun, når det uventede sker' : b.key === 'rejse' ? 'Ferier og ture' : b.key === 'opsparing' && b.pots.length === 1 ? 'Til noget ekstra – får overskuddet, når bufferen er fyldt' : b.key.startsWith('dream:') ? (b.pots[0].target ? `Mål: ${kr(b.pots[0].target)}` : 'Opsparing') : b.pots.map(d => d.name || 'Drøm').join(', '); } });
+  return out.filter(b => b.amount >= 1 || b.key === 'forbrug' || b.pots.some(d => (d.saved || 0) > 0)).map(b => ({...b, amount: R(b.amount)}));
 }
 const BANK_PRESETS = {
-  few: {label: 'Få konti', sub: '1 kort', split: {}, card: {}, dreams: false},
-  two: {label: 'To kort', sub: '+ fornøjelser', split: {tantfjas: true}, card: {tantfjas: true}, dreams: false},
-  many: {label: 'Mange', sub: 'konvolutter', split: {tantfjas: true, boern: true, bil: true, pleje: true, gaver: true}, card: {tantfjas: true, boern: true, bil: true, pleje: true}, dreams: true}
+  env: {label: 'Konvolutter', sub: 'anbefalet', split: {boern: true, bil: true, rejse: true, droemme: true}, card: {}, dreams: false},
+  few: {label: 'Få konti', sub: 'så enkelt som muligt', split: {}, card: {}, dreams: false}
 };
 function bankPreset(){
-  const eq = (a, b) => SPLITTABLE.every(k => !!a[k] === !!b[k]);
-  return Object.keys(BANK_PRESETS).find(k => { const p = BANK_PRESETS[k]; return eq(p.split, S.bankSplit || {}) && !!p.dreams === !!S.dreamSplit && SPLITTABLE.every(id => !p.split[id] || !!p.card[id] === !!(S.bankCard || {})[id]); }) || 'custom';
+  return Object.keys(BANK_PRESETS).find(k => { const p = BANK_PRESETS[k]; return SPLITTABLE.every(id => !!p.split[id] === isOwn(id)) && !!p.dreams === !!S.dreamSplit && ITEM_SPLIT.every(id => !!p.card[id] === hasOwnCard(id)); }) || 'custom';
 }
 function transferList(){
   const out = [];
   bankAccounts().forEach(b => {
     if (b.key === 'invest') S.invest.list.forEach(x => { if (x.monthly > 0) out.push({k: 'inv:' + x.id, name: x.name || 'Investering', amount: Math.round(x.monthly)}); });
-    else out.push({k: b.key, name: b.name, amount: b.amount});
+    else if (b.amount >= 1) out.push({k: b.key, name: b.name, amount: b.amount});
   });
   return out;
 }
@@ -996,7 +1038,7 @@ function checklist(){
   const out = [], day = S.payday.mode === 'last' ? 'sidste hverdag i måneden' : `d. ${S.payday.day}.`;
   bankAccounts().forEach(b => {
     if (b.key === 'invest'){ S.invest.list.forEach(x => { if (!(x.monthly > 0)) return; out.push({k: 'opret:inv:' + x.id, t: `Opret investeringskontoen <b>${esc(x.name || 'Investering')}</b> (f.eks. aktiesparekonto i banken eller hos en netbank)`}); out.push({k: 'overf:inv:' + x.id, t: `Fast overførsel: <b>${kr(x.monthly)}</b> til ${esc(x.name || 'investeringskontoen')} hver måned`}); }); return; }
-    out.push({k: 'opret:' + b.key, t: `Opret kontoen <b>"${b.name}"</b>${b.card ? (b.key === 'forbrug' ? ' og flyt dit betalingskort og MobilePay hertil' : ' og bestil et kort til den') : ''}`});
+    out.push({k: 'opret:' + b.key, t: `Opret kontoen <b>"${b.name}"</b>${b.card ? (b.key === 'forbrug' ? ' og flyt dit betalingskort, Apple Pay og MobilePay hertil' : ' og bestil et kort til den – læg det i Apple Pay') : b.pots.length ? ' (uden kort – det er opsparing)' : ''}`});
     out.push({k: 'overf:' + b.key, t: `Fast overførsel: <b>${kr(b.amount)}</b> fra lønkontoen til ${b.name} hver måned`});
     if (b.fixed.length) out.push({k: 'flyt:' + b.key, t: `Flyt de faste betalinger til ${b.name} (Betalingsservice): ${b.fixed.map(f => esc(f.name)).join(', ')}`});
   });
@@ -1006,25 +1048,31 @@ function bankHtml(where){
   const acc = bankAccounts(), tl = transferList(), cl = checklist(), pre = bankPreset();
   const done = cl.filter(c => S.checklist[c.k]).length, sum = tl.reduce((s, t) => s + t.amount, 0);
   const yearly = activeItems().filter(i => i.kind === 'fixed' && i.freq !== 'm' && bankTargetFixed(accOf(i)) === 'regninger');
-  const t = totals(), splitable = SPLITTABLE.filter(id => accEnabled(id) && t.per[id] > 0);
-  const hasVar = id => activeItems().some(i => i.kind === 'var' && accOf(i) === id);
+  const t = totals();
+  const itemOpts = ITEM_SPLIT.filter(id => accEnabled(id) && t.per[id] > 0);
+  const hasDaily = id => activeItems().some(i => i.kind === 'var' && (i.freq || 'm') === 'm' && accOf(i) === id);
   const nd = realDreams().filter(d => dreamMonthly(d) > 0 || (d.saved || 0) > 0).length;
+  const row = (id, sub) => `<div class="item">${rowToggle('bank-split', id, isOwn(id))}<div><div class="iname">${ACC[id].icon} ${esc(envName(id))}</div><div class="isub">${sub}</div></div></div>`;
+  const anyCard = ITEM_SPLIT.some(id => hasOwnCard(id));
   return `
   ${changesBanner(where)}
-  <h2>1. Hvor mange konti vil du have?</h2>
-  <p class="tiny muted" style="margin:-4px 0 8px">Flere konti er som flere konvolutter: lettere at se, hvad der er til hvad. Færre konti er lettere at holde styr på i banken. Appen holder styr på det hele uanset hvad.</p>
+  <h2>1. Hvilke konti vil du have?</h2>
+  <p class="tiny muted" style="margin:-4px 0 8px">Konvolutter gør det let at se, hvad der står til børnene, bilen og ferien. Du bruger stadig ét kort til det daglige – resten fyldes op automatisk.</p>
   <div class="seg">${Object.entries(BANK_PRESETS).map(([k, p]) => `<button class="${pre === k ? 'on' : ''}" data-act="bank-preset" data-v="${k}">${p.label}<div class="tiny" style="font-weight:400;opacity:.8">${p.sub}</div></button>`).join('')}</div>
   <div class="card" style="margin-top:10px">
     <div class="small" style="margin-bottom:4px"><b>Tilpas selv</b> <span class="tiny muted">– slå til for at give den sin egen konto i banken</span></div>
-    ${splitable.map(id => `<div class="item">${rowToggle('bank-split', id, isOwn(id))}<div><div class="iname">${ACC[id].icon} ${ACC[id].name}</div><div class="isub">${isOwn(id) ? (hasVar(id) ? `Egen konto · <button class="pill ${(S.bankCard || {})[id] ? 'ok' : ''}" style="border:0;cursor:pointer;font:inherit;font-size:12px" data-act="bank-card" data-id="${id}">${(S.bankCard || {})[id] ? '💳 eget kort ✓' : '+ eget kort'}</button>` : 'Egen konto') : 'Samles på Forbrug' + (activeItems().some(i => i.kind === 'fixed' && accOf(i) === id) ? ' (faste regninger på Budgetkontoen)' : '')}</div></div></div>`).join('')}
-    ${nd > 1 ? `<div class="item">${rowToggle('dream-split', 'x', !!S.dreamSplit)}<div><div class="iname">🌱 Én konto til hver drøm</div><div class="isub">${S.dreamSplit ? `${nd} drømmekonti – f.eks. "${esc(realDreams()[0].name || 'Ferie')}"` : 'Alle drømme på én opsparingskonto'}</div></div></div>` : ''}
-    ${!splitable.length && nd <= 1 ? '<p class="tiny muted" style="margin:0">Dit budget har ikke flere konti at dele op lige nu.</p>' : ''}
+    ${itemOpts.map(id => row(id, isOwn(id) ? `Egen konto${hasDaily(id) ? ` · <button class="pill ${hasOwnCard(id) ? 'ok' : ''}" style="border:0;cursor:pointer;font:inherit;font-size:12px" data-act="bank-card" data-id="${id}">${hasOwnCard(id) ? '💳 eget kort ✓' : '+ eget kort'}</button>` : ''}` : 'Daglige køb på Forbrug' + (activeItems().some(i => i.kind === 'fixed' && accOf(i) === id) ? ', faste regninger på Budgetkontoen' : ''))).join('')}
+    ${potOn('rejse') ? row('rejse', isOwn('rejse') ? 'Egen opsparingskonto til ferier' : `Samles på ${esc(envName('opsparing'))}`) : ''}
+    ${nd ? row('droemme', isOwn('droemme') ? 'Egen konto til de store mål' : `Samles på ${esc(envName('opsparing'))}`) : ''}
+    ${nd > 1 && isOwn('droemme') ? `<div class="item">${rowToggle('dream-split', 'x', !!S.dreamSplit)}<div><div class="iname">🌱 Én konto til hver drøm</div><div class="isub">${S.dreamSplit ? `${nd} drømmekonti` : 'Alle drømme på én konto'}</div></div></div>` : ''}
+    ${!potOn('rejse') || !potOn('opsparing') ? `<p class="tiny muted" style="margin:8px 0 0">${[!potOn('rejse') ? '✈️ Rejse' : '', !potOn('opsparing') ? '💰 Opsparing' : ''].filter(Boolean).join(' og ')} er ikke slået til. <button class="btn link tiny" style="padding:0" data-act="pots-setup">Slå til ›</button></p>` : ''}
+    ${anyCard ? `<p class="tiny muted" style="margin:8px 0 0">💡 Læg de ekstra kort i Apple Pay. Så vælger du bare det rigtige kort i Wallet, når du betaler.</p>` : ''}
   </div>
   <h2>2. Opret disse konti i banken</h2>
   <div class="card">
     <table class="plan">
       <tr><td><b>🏠 Lønkonto</b><div class="tiny muted">Den konto, du har nu. Her lander lønnen – og herfra sendes pengene videre.</div></td><td class="r muted small">findes</td></tr>
-      ${acc.map(b => `<tr><td><b>${b.icon} ${esc(b.name)}</b>${b.card ? ' <span class="pill">💳 kort</span>' : ''}<div class="tiny muted">${esc(b.what)}</div></td><td class="r"></td></tr>`).join('')}
+      ${acc.map(b => `<tr><td><b>${b.icon} ${esc(b.name)}</b>${b.card ? ' <span class="pill">💳 kort</span>' : ''}<div class="tiny muted">${esc(b.what)}</div></td><td class="r">${b.key.startsWith('dream:') ? '' : `<button class="btn link tiny" style="padding:0" data-act="env-rename" data-k="${b.key}">✏️ Omdøb</button>`}</td></tr>`).join('')}
     </table>
   </div>
   <h2>3. Faste overførsler hver måned</h2>
@@ -1315,9 +1363,12 @@ function vHome(){
   const lp = postsFor(curPeriod().key, false).find(r => r.key === 'i:toej');
   return `
   <div class="between" style="margin-bottom:4px"><h1 style="font-size:25px;margin:0">Hej${S.name ? ' ' + esc(firstName(S.name)) : ''}</h1><span class="pill" style="white-space:nowrap">${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til løn</span></div>
-  ${S.news && S.news.bank ? `<div class="card soft"><div class="small"><b>✨ Nyt: Vælg hvor mange konti du vil have i banken</b></div>
-    <p class="small" style="margin:6px 0 10px">De fleste bruger ét kort til alt. Så er der færre konti at holde styr på – appen deler stadig pengene op for dig, og det ugentlige tjek holder tallene ærlige.</p>
+  ${S.news && S.news.env ? `<div class="card soft"><div class="small"><b>✨ Nyt: Konvolutter i banken</b></div>
+    <p class="small" style="margin:6px 0 10px">Ét kort til det daglige – og egne konti til børn, bil, rejse, opsparing og drømme. Så kan du altid se, hvad der står til hvad. Der er også kommet Rejse og Opsparing som nye puljer ved siden af bufferen.</p>
     <div class="row" style="gap:8px"><button class="btn small" data-act="news-bank" data-go="1">Se forslaget</button><button class="btn ghost small" data-act="news-bank">Ikke nu</button></div></div>` : ''}
+  ${(() => { const bs = bufferState(); if (!bs) return ''; const fast = Math.ceil(bs.miss / 3 / 100) * 100;
+    return `<div class="card amber small"><b>🛟 Bufferen er blevet brugt</b><p style="margin:6px 0 10px">Den mangler ${kr(bs.miss)} ${bs.months ? `Med ${kr(bs.m)} om måneden er den fyldt igen om ca. ${bs.months} ${bs.months === 1 ? 'måned' : 'måneder'}.` : ''} Indtil da går overskud til bufferen før opsparingen.</p>
+    <div class="row" style="gap:8px">${fast > bs.m ? `<button class="btn small" data-act="buf-refill">Fyld op på 3 mdr.</button>` : ''}<button class="btn ghost small" data-act="buf-ok">OK</button></div></div>`; })()}
   ${changesBanner('home')}
   ${gap > 0 ? `<div class="card warm banner"><span class="grow small"><b>Dit budget går ikke op.</b> Du har planlagt ${kr(gap)} mere ud om måneden, end der kommer ind. Ret beløbene, så pengene slår til.</span><button class="btn small" data-act="edit-open">Ret</button></div>` : ''}
   <div class="hero">
@@ -1343,14 +1394,14 @@ function vHome(){
 }
 /* konvolutter: hvad der (cirka) står på hver bankkonto lige nu */
 function envelopes(){
+  const COL = {buffer: '#6C93B5', rejse: '#5BA3B0', opsparing: '#C9A04B', invest: '#8E7CB0'};
   return reconDefs().map(b => {
-    let val = null, sub = '', frac = null, color = '#7FA88E', act = '', attr = '';
+    let val = null, sub = '', frac = null, color = '#7FA88E', act = 'tab', attr = 'data-tab="afstem"';
     if (b.type === 'spend'){ val = reconExpected(b); sub = 'tilbage til løn'; color = val < 0 ? 'var(--warm)' : '#4F7A63'; act = 'acc-open'; attr = `data-id="${b.varIds[0] || 'hverdag'}"`; }
-    else if (b.type === 'bills'){ val = reconExpected(b); sub = val === null ? 'afstem for saldo' : 'ca. – til regningerne'; color = '#B9A58A'; act = 'tab'; attr = 'data-tab="afstem"'; }
-    else if (b.dream){ const d = dreamById(b.dream); val = Math.round(d.saved || 0); frac = d.target ? d.saved / d.target : null; sub = d.target ? `af ${kr(d.target)}` : 'opsparet'; color = '#D6A25B'; act = 'tab'; attr = 'data-tab="droemme"'; }
-    else if (b.key === 'droemme'){ const ds = realDreams(); val = Math.round(ds.reduce((x, d) => x + (d.saved || 0), 0)); const tg = ds.reduce((x, d) => x + (d.target || 0), 0); frac = tg ? val / tg : null; sub = `${ds.length} ${ds.length === 1 ? 'drøm' : 'drømme'}`; color = '#D6A25B'; act = 'tab'; attr = 'data-tab="droemme"'; }
-    else if (b.key === 'buffer'){ const bf = buffer() || {}; val = Math.round(bf.saved || 0); frac = bf.target ? val / bf.target : null; sub = bf.target ? `af ${kr(bf.target)}` : ''; color = '#6C93B5'; act = 'tab'; attr = 'data-tab="droemme"'; }
-    else if (b.key === 'invest'){ const l = (S.reconBank || {}).invest; val = l ? l.bal : null; sub = l ? `værdi ${fmtDate(new Date(l.ts))}` : 'afstem for værdi'; color = '#8E7CB0'; act = 'tab'; attr = 'data-tab="afstem"'; }
+    else if (b.type === 'bills'){ val = reconExpected(b); sub = val === null ? 'afstem for saldo' : 'ca. saldo'; color = b.key === 'regninger' ? '#B9A58A' : '#A7B48A'; }
+    else if (b.pots.length){ val = Math.round(b.pots.reduce((x, d) => x + (d.saved || 0), 0)); const tg = b.pots.reduce((x, d) => x + (d.target || 0), 0);
+      frac = tg ? val / tg : null; sub = tg ? `af ${kr(tg)}` : (b.amount ? `+${kr(b.amount)}/md` : 'opsparet'); color = COL[b.key] || '#D6A25B'; attr = 'data-tab="droemme"'; }
+    else if (b.key === 'invest'){ const l = (S.reconBank || {}).invest; val = l ? l.bal : null; sub = l ? `værdi ${fmtDate(new Date(l.ts))}` : 'afstem for værdi'; color = COL.invest; }
     return {b, val, sub, frac, color, act, attr};
   });
 }
@@ -1485,21 +1536,22 @@ function moreSheet(){
     <button class="btn ghost mt" data-act="sheet-close">Luk</button>`;
 }
 function vDreams(){
-  const list = [...realDreams(), buffer()].filter(Boolean);
+  const list = [buffer(), ...S.dreams.filter(d => d.pot && d.on), ...realDreams()].filter(Boolean);
   return `${backTo()}
-  <h1>Dine drømme</h1>
+  <h1>Opsparing og drømme</h1>
   <p class="lead">Hver gang du sparer lidt, kommer du tættere på.</p>
   ${S.balanced > 0 ? `<div class="card soft"><p class="small" style="margin:0">Du har klaret ${S.balanced} ${S.balanced === 1 ? 'periode' : 'perioder'} i balance. Det er godt gået.</p></div>` : ''}
   ${list.map(d => { const pct = d.target ? Math.min(100, d.saved / d.target * 100) : 0; const m = dreamMonthly(d);
-    if (d.fixed) return `<div class="card"><div class="jar"><div class="em">${d.emoji}</div><div class="grow"><b>${esc(d.name)}</b><div class="tiny muted" style="margin-top:4px">${kr(d.saved)} sparet op · ${kr(m)}/md</div></div></div>
-      <div class="btns"><button class="btn small soft" data-act="to-dream" data-id="${d.id}">Læg penge i</button><button class="btn small ghost" data-act="dream-edit" data-id="${d.id}">Ret</button></div></div>`;
+    const useBtn = (d.saved || 0) > 0 ? `<button class="btn small ghost" data-act="pot-use" data-id="${d.id}">Brug penge</button>` : '';
+    if (d.fixed || d.pot) return `<div class="card"><div class="jar"><div class="em">${d.emoji}</div><div class="grow"><b>${esc(d.name)}</b><div class="tiny muted" style="margin-top:4px">${kr(d.saved || 0)} sparet op · ${kr(m)}/md${d.pot === 'opsparing' && bufferFull() && buffer() && buffer().monthly ? ' (inkl. bufferens beløb, nu den er fyldt)' : ''}</div></div></div>
+      <div class="btns"><button class="btn small soft" data-act="to-dream" data-id="${d.id}">Læg penge i</button>${useBtn}</div></div>`;
     const when = m > 0 ? (() => { const n = Math.ceil((d.target - d.saved) / m); const dt = new Date(); dt.setMonth(dt.getMonth() + n); return `Nås ca. ${fmtMonth(dt)}`; })() : '';
     return `<div class="card">
       <div class="jar"><div class="em">${d.emoji}</div><div class="grow"><div class="between"><b>${esc(d.name || 'Drøm')}</b><span class="small muted">${Math.round(pct)}%</span></div>
       <div class="bar big" style="margin:8px 0 6px"><i style="width:${pct}%"></i></div>
       <div class="tiny muted">${kr(d.saved)} af ${kr(d.target)}${m > 0 ? ` · ${kr(m)}/md` : ''}${when ? ' · ' + when : ''}</div></div></div>
-      ${pct >= 100 ? `<p class="small" style="margin:10px 0 0">Du har nået det. Godt gået. 🌿</p>` : ''}
-      <div class="btns"><button class="btn small soft" data-act="to-dream" data-id="${d.id}">Læg penge i</button><button class="btn small ghost" data-act="dream-edit" data-id="${d.id}">Ret</button></div>
+      ${pct >= 100 ? `<p class="small" style="margin:10px 0 0">${d.isBuffer ? 'Bufferen er fyldt. Nu går det månedlige beløb til Opsparing. 🌿' : 'Du har nået det. Godt gået. 🌿'}</p>` : ''}
+      <div class="btns"><button class="btn small soft" data-act="to-dream" data-id="${d.id}">Læg penge i</button>${useBtn}<button class="btn small ghost" data-act="dream-edit" data-id="${d.id}">Ret</button></div>
     </div>`; }).join('')}
   <button class="btn soft" data-act="dream-new">+ Ny drøm</button>`;
 }
@@ -1598,21 +1650,28 @@ const FREQS = [['week', 'Hver uge'], ['2week', 'Hver 14. dag'], ['payday', 'Før
 const WDAYS = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'];
 function reconDefs(){
   return bankAccounts().map(b => {
-    const type = ['buffer', 'droemme', 'invest'].includes(b.key) || b.key.startsWith('dream:') ? 'save' : (b.fixed.length || b.key === 'regninger') ? 'bills' : 'spend';
+    const type = b.pots.length || b.key === 'invest' ? 'save' : b.key === 'forbrug' || (b.card && !b.fixed.length) ? 'spend' : 'bills';
     return {...b, type};
   });
 }
 function defaultFreq(b){ return b.type === 'spend' ? 'week' : b.type === 'bills' ? 'payday' : b.key === 'buffer' ? 'quarter' : 'never'; }
 function reconFreq(b){ return (S.reconFreq || {})[b.key] || defaultFreq(b); }
-function billsBank(b){ return activeItems().filter(i => i.kind === 'fixed' && bankTargetFixed(accOf(i)) === b.key); }
+function billsBank(b){ return b.fixed || []; }
 /* hvad appen forventer der står på bankkontoen lige nu (null = ved det ikke endnu) */
 function reconExpected(b){
-  if (b.type === 'spend') return Math.round(b.varIds.reduce((s, id) => s + accStatus(id).left, 0));
+  if (b.type === 'spend'){
+    const pk = curPeriod().key, carry = S.carry[pk] || {};
+    let v = b.items.filter(i => i.kind === 'var').reduce((s, i) => s + monthly(i), 0);
+    b.varIds.forEach(a => { v += carry[a] || 0; });
+    S.entries.forEach(e => { if (e.p !== pk) return;
+      if (e.type === 'expense' && entryBank(e) === b.key) v -= e.amount;
+      if (e.type === 'income' && b.varIds.includes(e.to)) v += e.amount;
+      if (e.type === 'move'){ if (b.varIds.includes(e.to)) v += e.amount; if (b.varIds.includes(e.from)) v -= e.amount; } });
+    return Math.round(v);
+  }
   if (b.type === 'save'){
-    if (b.key === 'buffer') return Math.round((buffer() || {}).saved || 0);
-    if (b.dream){ const d = dreamById(b.dream); return d ? Math.round(d.saved || 0) : null; }
-    if (b.key === 'droemme') return Math.round(realDreams().reduce((s, d) => s + (d.saved || 0), 0));
-    return null;
+    if (b.key === 'invest') return null;
+    return Math.round(b.pots.reduce((s, d) => s + (d.saved || 0), 0));
   }
   const a = (S.reconBank || {})[b.key]; if (!a) return null;
   let bal = a.bal, q = periodFor(new Date(a.ts));
@@ -1624,7 +1683,7 @@ function reconExpected(b){
     const mo = new Date(q.start.getTime() + 5 * DAY).getMonth() + 1;
     bal -= bills.filter(it => dueMonths(it).includes(mo)).reduce((s, it) => s + (it.amount || 0), 0);
   }
-  if (b.varIds.length) bal -= S.entries.filter(e => e.type === 'expense' && e.ts > a.ts && b.varIds.includes(e.acc)).reduce((s, e) => s + e.amount, 0);
+  bal -= S.entries.filter(e => e.type === 'expense' && e.ts > a.ts && entryBank(e) === b.key).reduce((s, e) => s + e.amount, 0);
   return Math.round(bal);
 }
 function nextWeekday(from, wd){ const d = sod(new Date(from)); d.setDate(d.getDate() + ((wd - d.getDay() + 7) % 7 || 7)); return d; }
@@ -1661,7 +1720,7 @@ function reconRows(sel){
 function reconCheck(){ const rows = reconRows('[data-recon]'); if (!rows.length){ toast('Skriv mindst én saldo.'); return; } reconReport(rows); }
 function quickRecon(){
   const rows = reconRows('[data-qrecon]'); if (!rows.length){ const i = document.querySelector('[data-qrecon]'); if (i) i.focus(); return; }
-  if (rows.every(r => r.diff !== null && Math.abs(r.diff) < 10)){ UI.recon = rows; reconApply(); toast('Det passer præcis. Godt gået. 🌿'); return; }
+  if (rows.every(r => r.diff !== null && Math.abs(r.diff) < 10)){ UI.recon = rows; if (!reconApply()) toast('Det passer præcis. Godt gået. 🌿'); return; }
   reconReport(rows);
 }
 function reconReport(rows){
@@ -1683,8 +1742,8 @@ function reconReport(rows){
         const mo = new Date(curPeriod().start.getTime() + 5 * DAY).getMonth() + 1;
         const due = billsBank(b).filter(it => dueMonths(it).includes(mo) && it.freq !== 'm');
         extra = `<p class="tiny muted" style="margin:6px 0 0">${d < 0 ? 'En regning har måske været dyrere end budgetteret – tjek de seneste træk i banken.' : 'Måske er nogle regninger ikke trukket endnu.'}${due.length ? ` Denne måned forfalder også: ${due.map(it => esc(it.name)).join(', ')}.` : ''} Appen husker den nye saldo.</p>`;
-      } else if (b.key === 'buffer' || b.key === 'droemme' || b.dream){
-        extra = sel(b, [['setsave', `Ret appens ${b.key === 'buffer' ? 'buffer' : 'opsparing'} til ${kr(r.bank)}`], ['none', 'Gør ingenting']]);
+      } else if (b.pots.length){
+        extra = sel(b, [['setsave', `Ret appens tal for ${esc(b.name)} til ${kr(r.bank)}`], ['none', 'Gør ingenting']]);
       }
     }
     if (b.type === 'bills'){
@@ -1707,7 +1766,7 @@ function reconReport(rows){
 }
 function yearPlanFor(b, start){
   const bills = billsBank(b), first = new Date(curPeriod().start.getTime() + 5 * DAY).getMonth() + 1;
-  const vm = activeItems().filter(it => it.kind === 'var' && b.varIds.includes(accOf(it))).reduce((a, it) => a + monthly(it), 0);
+  const vm = (b.items || []).filter(it => it.kind === 'var' && (it.freq || 'm') === 'm').reduce((a, it) => a + monthly(it), 0);
   let bal = start, min = Infinity, minMonth = first;
   for (let k = 1; k <= 12; k++){ const mo = ((first - 1 + k) % 12) + 1;
     bal += b.amount - vm - bills.filter(it => dueMonths(it).includes(mo)).reduce((a, it) => a + (it.amount || 0), 0);
@@ -1729,18 +1788,22 @@ function reconApply(){
     if (act.startsWith('spend:')){ const id = act.slice(6); missing += -r.diff; S.entries.push({id: uid(), ts: now, p, type: 'expense', item: null, acc: id, amount: -r.diff, note: 'Fundet ved afstemning med banken', label: 'Ikke skrevet ind', ic: '🔎'}); }
     else if (act.startsWith('inc:')) S.entries.push({id: uid(), ts: now, p, type: 'income', to: act.slice(4), amount: r.diff, note: 'Ekstra fundet ved afstemning med banken'});
     else if (act === 'setsave'){
-      if (b.key === 'buffer' && buffer()) buffer().saved = r.bank;
-      else if (b.dream){ const d = dreamById(b.dream); if (d) d.saved = r.bank; }
-      else if (b.key === 'droemme'){ const ds = realDreams(), tot = ds.reduce((s, d) => s + (d.saved || 0), 0);
-        if (ds.length){ if (tot > 0) ds.forEach(d => d.saved = Math.round((d.saved || 0) / tot * r.bank)); else ds[0].saved = r.bank; } }
+      const ds = b.pots.map(d => dreamById(d.id)).filter(Boolean), tot = ds.reduce((x, d) => x + (d.saved || 0), 0);
+      if (ds.length){ if (tot > 0) ds.forEach(d => d.saved = Math.round((d.saved || 0) / tot * r.bank)); else ds[0].saved = r.bank; }
     }
     if (b.type !== 'spend') S.reconBank[b.key] = {bal: r.bank, ts: now};
     S.reconLast[b.key] = now;
+    if (b.type === 'spend'){ S.reconOk = S.reconOk || {}; S.reconOk[b.key] = r.diff !== null && Math.abs(r.diff) < 10 ? (S.reconOk[b.key] || 0) + 1 : 0; }
   });
   S.reconLog.unshift({ts: now, rows: (UI.recon || []).map(r => ({k: r.b.key, n: r.b.name, bank: r.bank, diff: r.diff}))}); S.reconLog = S.reconLog.slice(0, 12);
   S.lastRecon = now; S.lastReconMissing = (UI.recon || []).filter(r => r.b.type === 'spend' && r.diff < -9).reduce((s, r) => s - r.diff, 0); UI.recon = null;
   save(); closeSheet(); rerenderKeep();
+  const sug = reconDefs().find(b => b.type === 'spend' && ['week', '2week'].includes(reconFreq(b)) && (S.reconOk || {})[b.key] >= 4 && !(S.reconAsked || {})[b.key]);
+  if (sug){ S.reconAsked = {...(S.reconAsked || {}), [sug.key]: true}; save();
+    toast(`${esc(sug.name)} har passet 4 gange i træk. Flot! Vil du nøjes med at tjekke én gang om måneden?`, {label: 'Ja, månedligt', fn: () => { S.reconFreq = {...(S.reconFreq || {}), [sug.key]: 'month'}; save(); rerenderKeep(); toast('Fint. Du får besked én gang om måneden.'); }}, 9000);
+    return true; }
   toast('Afstemningen er gemt. Nu passer appen med banken.');
+  return false;
 }
 
 function icsFile(){
@@ -1914,6 +1977,31 @@ function accOptions(sel, includeDreams, excl){
   const dr = includeDreams ? S.dreams.filter(d => 'dream:' + d.id !== excl).map(d => `<option value="dream:${d.id}" ${sel === 'dream:' + d.id ? 'selected' : ''}>${d.emoji} ${esc(d.name)} (${kr(d.saved)})</option>`) : [];
   return accs.join('') + dr.join('');
 }
+function openPotUse(id){
+  const d = dreamById(id); if (!d) return;
+  openSheet(`<div class="sh"><span class="ic">${d.emoji}</span><div><b>Brug penge fra ${esc(d.name)}</b><div class="small muted">Der står ${kr(d.saved || 0)}</div></div></div>
+    <input id="puAmt" class="big" inputmode="decimal" placeholder="0 kr.">
+    <label class="f">Hvordan bruger du dem?</label>
+    <select id="puTo"><option value="spent">Betalt direkte fra kontoen</option>${varAccounts().map(a => `<option value="${a.id}">Flyttet til ${a.name}, så jeg kan bruge dem med kortet</option>`).join('')}</select>
+    ${d.isBuffer ? '<p class="tiny muted">Det er det, bufferen er til. Appen hjælper dig med at fylde den op igen.</p>' : ''}
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="pot-use-save" data-id="${id}">Gem</button></div>`);
+  setTimeout(() => { const i = $('#puAmt'); if (i) i.focus(); }, 50);
+}
+function savePotUse(id){
+  const d = dreamById(id), amt = parseAmount($('#puAmt').value), to = $('#puTo').value;
+  if (!d || !(amt > 0)){ $('#puAmt').focus(); return; }
+  d.saved = Math.max(0, (d.saved || 0) - amt);
+  if (to !== 'spent'){ const now = Date.now(); S.entries.push({id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'income', to, amount: amt, note: `Fra ${d.name}`}); }
+  save(); closeSheet(); rerenderKeep();
+  toast(to !== 'spent' ? `${kr(amt)} er lagt over på ${ACC[to].name}. Husk overførslen i banken.` : 'Gemt.');
+}
+function bufferState(){
+  const b = buffer(); if (!b || !(b.target > 0)) return null;
+  if (bufferFull()){ if (!S.bufferWasFull || S.bufferRefill || S.bufferSeen){ S.bufferWasFull = true; S.bufferSeen = false; if (S.bufferRefill){ b.monthly = S.bufferRefill.orig; delete S.bufferRefill; } save(); } return null; }
+  if (!S.bufferWasFull || S.bufferSeen) return null;
+  const miss = Math.round(b.target - (b.saved || 0)), m = b.monthly || 0;
+  return {miss, m, months: m > 0 ? Math.ceil(miss / m) : null};
+}
 function applyDreamDelta(target, amount){
   if (target && target.startsWith('dream:')){ const d = dreamById(target.slice(6)); if (d) d.saved = Math.max(0, (d.saved || 0) + amount); }
 }
@@ -2025,8 +2113,9 @@ function openClose(oldKey, curKey){
     let opts;
     if (left > 0){
       const defDream = ['hverdag', 'tantfjas'].includes(a.id);
+      const target = !bufferFull() && buffer() ? buffer().id : potOn('opsparing') ? pot('opsparing').id : firstDream ? firstDream.id : buffer() ? buffer().id : null;
       opts = [
-        ...S.dreams.map(d => [`dream:${d.id}`, `Læg i ${d.emoji} ${d.name}`, defDream && (firstDream ? d.id === firstDream.id : d.isBuffer)]),
+        ...savingDreams().map(d => [`dream:${d.id}`, `Læg i ${d.emoji} ${d.name}${d.isBuffer && !bufferFull() ? ' (fyld bufferen først)' : ''}`, defDream && d.id === target]),
         ['keep', `Behold på ${a.name} til næste periode`, !defDream],
       ];
     } else {
@@ -2325,7 +2414,7 @@ const ACT = {
   'recon-open': openRecon, 'recon-check': reconCheck,
   'recon-apply': () => reconApply(),
   'recon-quick': quickRecon,
-  'news-bank': el => { S.news = {...(S.news || {}), bank: false}; save(); if (el.dataset.go){ UI.tab = 'bank'; render(); window.scrollTo(0, 0); } else rerenderKeep(); },
+  'news-bank': el => { S.news = {...(S.news || {}), bank: false, env: false}; save(); if (el.dataset.go){ UI.tab = 'bank'; render(); window.scrollTo(0, 0); } else rerenderKeep(); },
   'cash-open': openCash, 'cash-save': saveCash,
   'group-open': el => openGroup(el.dataset.g),
   'group-save': el => saveGroup(el.dataset.g),
@@ -2395,6 +2484,12 @@ const ACT = {
     if (k.startsWith('overf:')){ const tk = k.slice(6), t = transferList().find(x => x.k === tk); S.bankAck = S.bankAck || {};
       if (S.checklist[k] && t){ S.bankAck[tk] = t.amount; S.bankAck['_n:' + tk] = t.name; } else { delete S.bankAck[tk]; delete S.bankAck['_n:' + tk]; } }
     save(); rerenderKeep(); },
+  'env-rename': el => openEnvRename(el.dataset.k),
+  'pots-setup': () => { UI.edit = true; UI.screen = 'wizard'; S.step = steps().indexOf('droemme'); render(); window.scrollTo(0, 0); },
+  'pot-use': el => openPotUse(el.dataset.id), 'pot-use-save': el => savePotUse(el.dataset.id),
+  'buf-refill': () => { const b = buffer(), miss = b.target - (b.saved || 0); S.bufferRefill = {orig: b.monthly || 0}; b.monthly = Math.max(b.monthly || 0, Math.ceil(miss / 3 / 100) * 100); S.bufferSeen = true; save(); rerenderKeep(); toast(`Bufferen fyldes nu op med ${kr(b.monthly)} om måneden. Husk at rette overførslen i banken.`); },
+  'buf-ok': () => { S.bufferSeen = true; save(); rerenderKeep(); },
+  'env-rename-save': el => { const k = el.dataset.k, v = $('#envNm').value.trim(); S.envNames = S.envNames || {}; if (v) S.envNames[k] = v; else delete S.envNames[k]; applyEnvNames(); save(); closeSheet(); rerenderKeep(); toast('Navnet er gemt.'); },
   'bank-card': el => { const id = el.dataset.id; S.bankCard = S.bankCard || {}; S.bankCard[id] = !S.bankCard[id]; save(); rerenderKeep(); },
   'bank-preset': el => { const p = BANK_PRESETS[el.dataset.v]; S.bankSplit = {...p.split}; S.bankCard = {...p.card}; S.dreamSplit = p.dreams; save(); rerenderKeep(); },
   'ack-transfers': () => { ackTransfers(); save(); rerenderKeep(); toast('Godt. Overførslerne passer nu til budgettet.'); },
@@ -2476,6 +2571,7 @@ document.addEventListener('change', e => {
   else if (t === 'rep-period'){ UI.repKey = el.value; render(); return; }
   else if (t === 'recon-freq'){ S.reconFreq = S.reconFreq || {}; S.reconFreq[id] = el.value; save(); rerenderKeep(); return; }
   else if (t === 'bank-split'){ S.bankSplit = S.bankSplit || {}; S.bankSplit[id] = el.checked; S.bankCard = S.bankCard || {}; if (el.checked && S.bankCard[id] === undefined) S.bankCard[id] = id === 'tantfjas'; save(); rerenderKeep(); return; }
+  else if (t === 'pot-on'){ const d = pot(id); if (d){ d.on = el.checked; save(); rerenderKeep(); if (typeof refreshAvail === 'function') refreshAvail(); } return; }
   else if (t === 'bank-card'){ S.bankCard = S.bankCard || {}; S.bankCard[id] = el.checked; save(); rerenderKeep(); return; }
   else if (t === 'dream-split'){ S.dreamSplit = el.checked; save(); rerenderKeep(); return; }
   else if (t === 'recon-day'){ S.reconDay = Number(el.value); save(); rerenderKeep(); return; }
@@ -2492,6 +2588,7 @@ document.addEventListener('visibilitychange', () => {
 
 /* ---------- start ---------- */
 syncPersons();
+applyEnvNames();
 if (S.setupDone && !S._ackInit){ S.bankAck = S.bankAck || {}; try { transferList().forEach(t => { if (S.checklist['overf:' + t.k]){ S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; } }); if (S.checklist['overf:hverdag'] && S.bankAck.forbrug === undefined){ S.bankAck.forbrug = Math.round(totals().per.hverdag); S.bankAck['_n:forbrug'] = 'Hverdag'; } } catch (e) {} S._ackInit = true; save(); }
 render();
 checkRollover();
