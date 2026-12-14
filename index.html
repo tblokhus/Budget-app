@@ -1024,11 +1024,33 @@ function delCustomAcc(k){
     save(); rerenderKeep(); toast('Kontoen er slettet.');
   });
 }
+const canDelBank = k => String(k).startsWith('cu:') ? !!customByKey(k) : SPLITTABLE.includes(k) && isOwn(k);
+const BASE_BANK = {regninger: 1, forbrug: 1, opsparing: 1};
+function delBankBtn(k){
+  if (canDelBank(k)) return `<button class="btn ghost" style="color:var(--warm)" data-act="bank-del" data-k="${k}">🗑 Slet konto</button>`;
+  return '';
+}
+function delBankNote(k){
+  if (canDelBank(k)) return '';
+  if (BASE_BANK[k]) return '<p class="tiny muted">Budgetkonto, Forbrug og Opsparing er grundkonti og kan ikke slettes – men du kan omdøbe dem.</p>';
+  if (k === 'buffer') return '<p class="tiny muted">Bufferen slår du fra under Opsparing.</p>';
+  return '';
+}
+function delBankAcc(k){
+  if (String(k).startsWith('cu:')) return delCustomAcc(k);
+  if (!canDelBank(k)) return;
+  const back = SAVE_SPLIT.includes(k) ? envName('opsparing') : envName('regninger');
+  askConfirm(`Slet kontoen <b>${esc(envName(k))}</b> i appen? Posterne slettes ikke – de betales igen fra <b>${esc(back)}</b>. Husk at stoppe den faste overførsel og flytte pengene i banken.`, 'Slet', () => {
+    S.bankSplit = S.bankSplit || {}; S.bankSplit[k] = false; if (S.bankCard) S.bankCard[k] = false; if (k === 'droemme') S.dreamSplit = false;
+    S.items.forEach(i => { if (i.bank === k || (k === 'droemme' && String(i.bank || '').startsWith('dream:'))){ delete i.bank; delete i.bankSince; } });
+    save(); rerenderKeep(); toast('Kontoen er slettet.');
+  });
+}
 function openEnvRename(k){
   if (String(k).startsWith('cu:')) return openCustomAcc(k);
   openSheet(`<h3>Omdøb konto</h3><p class="small muted">Brug det navn, kontoen har i din bank – så er det let at finde rundt.</p>
     <input id="envNm" value="${esc(envName(k))}" maxlength="30">
-    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="env-rename-save" data-k="${k}">Gem</button></div>`);
+    ${delBankNote(k)}<div class="btns">${delBankBtn(k) || '<button class="btn ghost" data-act="sheet-close">Annullér</button>'}<button class="btn" data-act="env-rename-save" data-k="${k}">Gem</button></div>`);
   setTimeout(() => { const i = $('#envNm'); if (i){ i.focus(); i.select(); } }, 50);
 }
 function bankTargetFixed(acc){ return ['buffer', 'droemme', 'invest', 'rejse', 'opsparing'].includes(acc) ? acc : ITEM_SPLIT.includes(acc) && isOwn(acc) ? acc : 'regninger'; }
@@ -1268,7 +1290,8 @@ function openBankInfo(k){
     <p class="small muted" style="margin:10px 0 6px">Det består overførslen af:</p>
     <div class="card" style="padding:4px 14px">${rows.length ? rows.sort((x, y) => y.m - x.m).map(r => `<div class="between" style="padding:8px 0;gap:10px;border-top:1px solid var(--line)"><span class="small" style="min-width:0">${r.ic} <b>${esc(r.n)}</b><div class="tiny muted">${r.sub}</div></span><b class="small" style="white-space:nowrap">${kr(Math.round(r.m))}</b></div>`).join('') : '<p class="small muted">Intet endnu.</p>'}
       <div class="between" style="padding:9px 0 6px;border-top:2px solid var(--line)"><span class="small"><b>I alt</b></span><b>${kr(Math.round(tot))}</b></div></div>
-    ${b.card ? '<p class="tiny muted">💳 Kortet sidder på denne konto.</p>' : ''}
+    ${b.card ? '<p class="tiny muted">💳 Kortet sidder på denne konto.</p>' : ''}${delBankNote(k)}
+    ${canDelBank(k) ? `<p style="margin:8px 0 0"><button class="btn link small" style="padding:0;color:var(--warm)" data-act="bank-del" data-k="${k}">🗑 Slet konto</button></p>` : ''}
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Luk</button>${k !== 'invest' ? '<button class="btn soft" data-act="move-posts">Flyt poster</button>' : ''}</div>`);
 }
 function openMovePosts(){
@@ -2896,7 +2919,7 @@ const ACT = {
   'env-rename': el => openEnvRename(el.dataset.k),
   'xl-menu': () => openSheet(`<h3>📊 Excel</h3><p class="small muted">Arbejd med budgettet i Excel eller Numbers. Hent filen, ret beløb, konti og poster, og upload den igen. Du ser alle ændringer, før de bliver gemt.</p><button class="btn block" data-act="xl-export">📤 Hent budget som Excel</button><button class="btn soft block" style="margin-top:8px" data-act="xl-import">📥 Upload rettet Excel-fil</button><p class="tiny muted">Filen indeholder fanerne Budget, Indtægter, Opsparing, Overblik og Registreringer. Dine tal forlader ikke telefonen.</p><button class="btn ghost mt" data-act="sheet-close">Luk</button>`),
   'xl-export': exportExcel, 'xl-import': openImport, 'imp-apply': applyImport,
-  'move-posts': openMovePosts, 'bal-open': openBalances, 'bal-save': saveBalances, 'bank-info': el => openBankInfo(el.dataset.k), 'ca-new': () => openCustomAcc(null), 'ca-save': el => saveCustomAcc(el.dataset.k || null), 'ca-del': el => { closeSheet(); delCustomAcc(el.dataset.k); }, 'env-open': el => openEnv(el.dataset.k),
+  'move-posts': openMovePosts, 'bal-open': openBalances, 'bal-save': saveBalances, 'bank-info': el => openBankInfo(el.dataset.k), 'ca-new': () => openCustomAcc(null), 'ca-save': el => saveCustomAcc(el.dataset.k || null), 'ca-del': el => { closeSheet(); delCustomAcc(el.dataset.k); }, 'bank-del': el => { closeSheet(); delBankAcc(el.dataset.k); }, 'env-open': el => openEnv(el.dataset.k),
   'feat-level': el => { S.features = {level: Number(el.dataset.v), on: {}}; save(); rerenderKeep(); toast(`${LEVELS[S.features.level].ic} ${LEVELS[S.features.level].name} er slået til.`); },
   'nudge-yes': el => { const k = el.dataset.k; S.features = S.features || {level: 1, on: {}}; if (k === 'full') S.features = {level: 3, on: {}}; else S.features.on = {...(S.features.on || {}), [k]: true}; save();
     const go = {bank: 'bank', report: 'rapport'}[k]; if (go){ UI.tab = go; render(); window.scrollTo(0, 0); } else rerenderKeep(); toast('Slået til. Du kan altid ændre det under Mere → Funktioner.'); },
