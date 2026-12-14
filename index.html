@@ -468,6 +468,8 @@ function migrate(d){
     }
   }
   s._kid1 = true;
+  if (!d._roll1 && d.setupDone) s.rollSince = Date.now();
+  s._roll1 = true;
   if (!d.features) s.features = {level: d.setupDone ? 3 : 1, on: {}};
   if (!s.snooze) s.snooze = {};
   if (s.salaryOnForbrug === undefined) s.salaryOnForbrug = !(d.bankAck && d.bankAck.forbrug !== undefined);
@@ -611,6 +613,7 @@ function accBase(a){
 }
 function accStatus(a, pk = curPeriod().key){
   let budget = accBase(a) + ((S.carry[pk] || {})[a] || 0);
+  if (pk === curPeriod().key) budget += activeItems().filter(it => isRoll(it) && accOf(it) === a).reduce((x, it) => x + rollCarry(it), 0);
   let spent = 0;
   for (const e of S.entries){
     if (e.p !== pk) continue;
@@ -619,6 +622,11 @@ function accStatus(a, pk = curPeriod().key){
     if (e.type === 'move'){ if (e.to === a) budget += e.amount; if (e.from === a) budget -= e.amount; }
   }
   return {budget, spent, left: budget - spent};
+}
+function closeStatus(a, pk){
+  const s = accStatus(a, pk), rl = activeItems().filter(it => isRoll(it) && accOf(it) === a);
+  const b = rl.reduce((x, it) => x + postLeft(it, pk).budget, 0), sp = rl.reduce((x, it) => x + postLeft(it, pk).spent, 0);
+  return {budget: s.budget - b, spent: s.spent - sp, left: s.left - (b - sp)};
 }
 function varAccounts(){
   return ACCOUNTS.filter(a => a.kind !== 'saving' && accEnabled(a.id) &&
@@ -890,6 +898,7 @@ function itemRow(it){
     ${it.on && it.kind === 'fixed' && it.freq !== 'm' ? `<div style="grid-column:2" class="row small"><span class="muted">Betales første gang i</span><select data-ch="item-mstart" data-id="${it.id}" style="width:auto;padding:6px 28px 6px 10px;font-size:15px">${MONTHS.map((n, k) => `<option value="${k + 1}" ${(it.mStart || 1) === k + 1 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${it.on ? `<div style="grid-column:2" class="row small"><span class="muted">Betales</span><span class="seg" style="display:inline-flex;padding:2px"><button class="${it.kind === 'fixed' ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-kind" data-id="${it.id}" data-v="fixed">Automatisk</button><button class="${it.kind === 'var' ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-kind" data-id="${it.id}" data-v="var">Med knap</button></span></div>` : ''}
     ${it.on && canToggleReserve(it) ? `<div style="grid-column:2" class="row small"><span class="muted">Pengene</span><span class="seg" style="display:inline-flex;padding:2px"><button class="${isReserve(it) ? '' : 'on'}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-save" data-id="${it.id}" data-v="0">Løbende</button><button class="${isReserve(it) ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-save" data-id="${it.id}" data-v="1">Til side</button></span></div>` : ''}
+    ${it.on && canRoll(it) ? `<div style="grid-column:2" class="row small"><span class="muted">Ny måned</span><span class="seg" style="display:inline-flex;padding:2px"><button class="${isRoll(it) ? '' : 'on'}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-roll" data-id="${it.id}" data-v="0">Start forfra</button><button class="${isRoll(it) ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-roll" data-id="${it.id}" data-v="1">Gem resten</button></span></div>` : ''}
     ${it.on && feat('bank') ? `<div style="grid-column:2" class="row small"><span class="muted">Betales fra</span>${bankSelect(it)}</div>` : ''}
     ${it.on && !it.custom && it.touched ? `<div style="grid-column:2"><button class="btn link tiny" style="padding:0;font-weight:500;color:var(--muted)" data-act="item-est" data-id="${it.id}">Ved ikke – brug et skøn</button></div>` : ''}
   </div>`;
@@ -1120,6 +1129,22 @@ const isReserve = it => canReserve(it) && (itemBank(it) === 'regninger' || (it.s
 const canToggleReserve = it => canReserve(it) && itemBank(it) === 'forbrug';
 const offBudget = it => savMapped(it) || isReserve(it);
 const reserveItems = () => activeItems().filter(isReserve);
+/* "gem resten": posten nulstilles ikke ved ny måned – det, der er tilbage, bliver stående (lommepenge, barnets penge) */
+const canRoll = it => !!it && it.kind === 'var' && (it.freq || 'm') === 'm' && !offBudget(it);
+const isRoll = it => canRoll(it) && (it.roll !== undefined ? !!it.roll : !!it.person);
+function rollCarry(it){
+  if (!isRoll(it)) return 0;
+  const since = it.rollSince || S.rollSince || S.created || Date.now(), cur = curPeriod().key;
+  let n = 1, q = periodFor(new Date(since)), g = 0;
+  while (q.key !== cur && g++ < 60){ q = periodFor(q.end); n++; }
+  const before = S.entries.filter(e => e.type === 'expense' && e.item === it.id && e.ts >= since && e.p !== cur).reduce((x, e) => x + e.amount, 0);
+  return Math.round(monthly(it) * (n - 1) - before);
+}
+function postLeft(it, pk = curPeriod().key){
+  const carry = pk === curPeriod().key ? rollCarry(it) : 0, budget = monthly(it) + carry;
+  const spent = S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === it.id).reduce((x, e) => x + e.amount, 0);
+  return {budget, spent, left: Math.round(budget - spent), carry};
+}
 const reserveTotal = () => Math.round(reserveItems().reduce((s, it) => s + itemReserve(it).left, 0));
 function bankChoices(){
   const out = [['forbrug', '💳 ' + envName('forbrug')], ['regninger', '🧾 ' + envName('regninger')]];
@@ -1612,7 +1637,7 @@ function postsFor(pk, withFun){
   const sum = l => l.reduce((s, e) => s + e.amount, 0);
   const rows = postGroups(withFun).map(g => {
     const list = ex.filter(e => g.items.includes(e.item) || (g.key === 'tantfjas' && e.acc === 'tantfjas'));
-    const budget = g.items.reduce((s, id) => s + monthly(itemById(id)), 0);
+    const budget = g.items.reduce((s, id) => s + monthly(itemById(id)) + (pk === curPeriod().key ? rollCarry(itemById(id)) : 0), 0);
     return {...g, acc: g.key === 'tantfjas' ? 'tantfjas' : accOf(itemById(g.items[0])), budget, list, spent: sum(list)};
   });
   const counted = new Set(rows.flatMap(r => r.list.map(e => e.id)));
@@ -1775,8 +1800,8 @@ function nextNudge(){
 }
 /* Mad og husholdning uden lommepenge (de vises på deres egen linje) */
 function foodStatus(pk = curPeriod().key){
-  const st = accStatus('hverdag', pk), ps = activeItems().filter(it => it.kind === 'var' && (it.person || it.id === 'diverse') && accOf(it) === 'hverdag' && !offBudget(it));
-  const pb = ps.reduce((x, it) => x + monthly(it), 0), psp = S.entries.filter(e => e.p === pk && e.type === 'expense' && ps.some(it => it.id === e.item)).reduce((x, e) => x + e.amount, 0);
+  const st = accStatus('hverdag', pk), ps = activeItems().filter(it => it.kind === 'var' && (it.person || it.id === 'diverse' || isRoll(it)) && accOf(it) === 'hverdag' && !offBudget(it));
+  const pb = ps.reduce((x, it) => x + postLeft(it, pk).budget, 0), psp = ps.reduce((x, it) => x + postLeft(it, pk).spent, 0);
   const budget = st.budget - pb, spent = st.spent - psp; return {budget, spent, left: budget - spent};
 }
 function resRow(it, r = itemReserve(it)){
@@ -1959,7 +1984,7 @@ function openGroup(k){
   const gRes = reserveItems().filter(i => (G.key === 'pleje' && i.g === 'pleje') || (G.item && i.id === G.item));
   if (gRes.length){ const l = gRes.reduce((x, i) => x + itemReserve(i).left, 0); head = `Sat til side · ${l < 0 ? kr(-l) + ' mangler' : kr(l) + ' klar'}`; }
   else if (G.item && !(monthly(itemById(G.item)) > 0)) head = `${esc(itemById(G.item).name)} · sæt et beløb under Budget`;
-  else if (G.item){ const it = itemById(G.item), sp = S.entries.filter(e => e.p === curPeriod().key && e.type === 'expense' && e.item === G.item).reduce((x, e) => x + e.amount, 0), l = monthly(it) - sp; head = `${l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'} denne måned`; }
+  else if (G.item){ const pl = postLeft(itemById(G.item)), l = pl.left; head = `${l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'}${pl.carry ? ` · ${pl.carry > 0 ? 'inkl. ' + kr(pl.carry) + ' gemt' : kr(-pl.carry) + ' trukket'} fra før` : ' denne måned'}`; }
   UI.chip = G.def || null; UI.grp = k;
   openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${head}</div></div></div>
     <input id="amt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
@@ -1990,7 +2015,7 @@ function spendToast(e, a){
   }
   if (it && isReserve(it)){ const r = itemReserve(it);
     toast(r.left >= 0 ? `Betalt af det, der er sat til side. ${esc(it.name)}: ${kr(r.left)} står stadig klar.` : `Der var ikke helt nok sat til side til ${esc(it.name.toLowerCase())} (${kr(-r.left)} mangler). Det er helt normalt i starten – det udlignes de næste måneder.`, {label: 'Fortryd', fn: () => { S.entries = S.entries.filter(x => x.id !== e.id); save(); rerenderKeep(); toast('Fjernet.'); }}, 7000); return; }
-  if (it && it.person && a === 'hverdag'){ const sp = S.entries.filter(x => x.p === e.p && x.type === 'expense' && x.item === it.id).reduce((t, x) => t + x.amount, 0), l = monthly(it) - sp;
+  if (it && (it.person || isRoll(it)) && a === 'hverdag'){ const l = postLeft(it).left;
     toast(l >= 0 ? `${esc(it.name)}: ${kr(l)} tilbage.` : `Du er ${kr(-l)} over på ${esc(it.name.toLowerCase())}.`, {label: 'Fortryd', fn: () => { S.entries = S.entries.filter(x => x.id !== e.id); save(); rerenderKeep(); toast('Fjernet.'); }}); return; }
   const s = a === 'hverdag' ? foodStatus() : accStatus(a);
   let msg;
@@ -2038,7 +2063,7 @@ function moreSheet(){
     if (savMapped(it)){ const r = itemReserve(it); return row(itemFull(it), 'spend', `data-id="${it.id}"`, it.ic || '•', itemFull(it), r.left < 0 ? kr(-r.left) + ' over' : kr(r.left) + ' klar', 'fra ' + esc(envName(bk)), star(it), r.left < 0); }
     if ((it.freq || 'm') !== 'm' && bk !== 'forbrug'){ let ev = null; try { const d = reconDefs().find(b => b.key === bk); ev = d ? reconExpected(d) : null; } catch (e) {}
       return row(itemFull(it), 'spend', `data-id="${it.id}"`, it.ic || '•', itemFull(it), '', `sparer op på ${esc(envName(bk))}${ev !== null ? ` · ca. ${kr(ev)} på kontoen` : ''}`, star(it)); }
-    const l = monthly(it) - spentNow(it);
+    const l = postLeft(it).left;
     return row(itemFull(it), 'spend', `data-id="${it.id}"`, it.ic || ACC[accOf(it)].icon, itemFull(it), monthly(it) > 0 ? (l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage') : '', bk !== 'forbrug' ? 'fra ' + esc(envName(bk)) : '', star(it), l < 0 && monthly(it) > 0);
   };
   const items = activeItems().filter(it => it.kind === 'var' && it.id !== 'diverse');
@@ -2212,7 +2237,7 @@ function billsBank(b){ return b.fixed || []; }
 function reconExpected(b){
   if (b.type === 'spend'){
     const pk = curPeriod().key, carry = S.carry[pk] || {};
-    let v = b.items.reduce((s, i) => s + (isReserve(i) ? itemReserve(i).left : monthly(i)), 0);
+    let v = b.items.reduce((s, i) => s + (isReserve(i) ? itemReserve(i).left : monthly(i) + rollCarry(i)), 0);
     const mo = new Date(curPeriod().start.getTime() + 5 * DAY).getMonth() + 1;
     v -= b.items.filter(i => i.kind === 'fixed' && dueMonths(i).includes(mo)).reduce((s, i) => s + (i.amount || 0), 0);
     b.varIds.forEach(a => { v += carry[a] || 0; });
@@ -2664,7 +2689,7 @@ function openClose(oldKey, curKey){
   const accs = varAccounts();
   const firstDream = realDreams().find(d => d.saved < d.target);
   const rows = accs.map(a => {
-    const s = accStatus(a.id, oldKey);
+    const s = closeStatus(a.id, oldKey);
     const left = Math.round(s.left);
     if (Math.abs(left) < 1) return '';
     let opts;
@@ -2687,6 +2712,7 @@ function openClose(oldKey, curKey){
     <p class="small muted">Perioden ${fmtDate(op.start)} – ${fmtDate(new Date(op.end - DAY))} er slut. Her er, hvordan den gik.</p>
     ${reportHtml(R, false).replaceAll('data-act="post-open"', '')}
     ${surplusIdeas(R.surplus)}
+    ${(() => { const rl = activeItems().filter(isRoll).map(it => ({it, c: rollCarry(it)})).filter(x => x.c); return rl.length ? `<div class="card soft"><p class="small" style="margin:0"><b>Bliver stående:</b> ${rl.map(x => `${esc(itemFull(x.it))} ${x.c < 0 ? '−' + kr(-x.c) : kr(x.c)}`).join(' · ')}</p><p class="tiny muted" style="margin:4px 0 0">Det lægges oven i næste måned. Du kan altid selv flytte det til opsparing.</p></div>` : ''; })()}
     <h2>Hvad skal der ske med det, der er tilbage?</h2>
     ${rows || '<div class="card soft"><p class="small" style="margin:0">Det gik præcis op. Flot.</p></div>'}
     <button class="btn mt" data-act="close-period" data-old="${oldKey}" data-cur="${curKey}">Start den nye periode</button>`, true);
@@ -2695,7 +2721,7 @@ function closePeriod(oldKey, curKey){
   const carry = S.carry[curKey] = S.carry[curKey] || {};
   let toDreams = 0, overTotal = 0;
   const hist = {acc: {}, items: {}};
-  varAccounts().forEach(a => { const s = accStatus(a.id, oldKey); hist.acc[a.id] = {budget: s.budget, spent: s.spent}; if (s.left < 0) overTotal += -s.left; });
+  varAccounts().forEach(a => { const s = accStatus(a.id, oldKey); hist.acc[a.id] = {budget: s.budget, spent: s.spent}; const c = closeStatus(a.id, oldKey); if (c.left < 0) overTotal += -c.left; });
   activeItems().filter(i => i.kind === 'var').forEach(it => {
     hist.items[it.id] = {budget: monthly(it), spent: S.entries.filter(e => e.p === oldKey && e.type === 'expense' && e.item === it.id).reduce((s, e) => s + e.amount, 0)};
   });
@@ -3052,6 +3078,9 @@ const ACT = {
   'move-posts': openMovePosts, 'bal-open': openBalances, 'bal-save': saveBalances, 'bank-info': el => openBankInfo(el.dataset.k), 'ca-new': () => openCustomAcc(null), 'ca-save': el => saveCustomAcc(el.dataset.k || null), 'ca-del': el => { closeSheet(); delCustomAcc(el.dataset.k); }, 'bank-del': el => { closeSheet(); delBankAcc(el.dataset.k); },
   'res-open': openReserves, 'res-item': el => openResItem(el.dataset.id), 'res-set': el => openResItem(el.dataset.id, true), 'res-set-save': el => saveResSet(el.dataset.id),
   'news-res': el => { S.news = {...(S.news || {}), res: false}; save(); if (el.dataset.go) openReserves(); rerenderKeep(); },
+  'item-roll': el => { const it = itemById(el.dataset.id), on = el.dataset.v === '1'; if (!it || isRoll(it) === on) return;
+    it.roll = on; if (on) it.rollSince = Date.now(); else delete it.rollSince;
+    save(); rerenderKeep(); toast(on ? `${esc(it.name)}: det, du ikke bruger, bliver stående og vokser.` : `${esc(it.name)} starter forfra hver måned.`); },
   'item-save': el => { const it = itemById(el.dataset.id), on = el.dataset.v === '1'; if (!it || isReserve(it) === on) return;
     it.save = on; if (on){ it.saveSince = Date.now(); it.saveStart = 0; } else { delete it.saveSince; delete it.saveStart; }
     save(); rerenderKeep(); toast(on ? `${esc(it.name)} lægges nu til side hver måned.` : `${esc(it.name)} tæller nu med i de daglige penge.`); }, 'env-open': el => openEnv(el.dataset.k),
