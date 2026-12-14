@@ -440,6 +440,7 @@ function migrate(d){
   s._env2 = true;
   if (!d.features) s.features = {level: d.setupDone ? 3 : 1, on: {}};
   if (!s.snooze) s.snooze = {};
+  if (s.salaryOnForbrug === undefined) s.salaryOnForbrug = !(d.bankAck && d.bankAck.forbrug !== undefined);
   if (!s.bankAck){ s.bankAck = {}; }
   const RENAME = {'Hudpleje og makeup': 'Hudpleje og plejeprodukter', 'Negle': 'Negle og skønhed', 'Briller eller linser': 'Briller og linser (køb selv)'};
   s.items.forEach(i => { if (RENAME[i.name]){ const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.name = t.name; i.ic = t.ic; i.info = t.info; } } });
@@ -985,6 +986,8 @@ const SPLITTABLE = [...ITEM_SPLIT, ...SAVE_SPLIT];
 const isOwn = id => !!(S.bankSplit || {})[id];
 const hasOwnCard = id => isOwn(id) && !!(S.bankCard || {})[id];
 const envName = k => { if (String(k).startsWith('cu:')){ const c = customByKey(k); return c ? c.name : 'Egen konto'; } return (S.envNames || {})[k] || (k === 'forbrug' ? 'Forbrug' : ACC[k] ? ACC[k].name : k); };
+const salaryOnForbrug = () => S.salaryOnForbrug !== false;
+const srcName = () => salaryOnForbrug() ? envName('forbrug') : 'Lønkonto';
 const bankHasCard = k => k === 'forbrug' || hasOwnCard(k) || (String(k).startsWith('cu:') && (customByKey(k) || {}).type === 'spend');
 function applyEnvNames(){ Object.entries(S.envNames || {}).forEach(([k, v]) => { if (!v) return; if (ACC[k]) ACC[k].name = v; const d = pot(k); if (d) d.name = v; if (k === 'buffer' && buffer()) buffer().name = v; }); }
 const ACC_ICONS = ['✈️', '🏖️', '🏡', '🎄', '🐶', '🎓', '🛋️', '💍', '⛵', '🚲', '🏦', '💰'];
@@ -1068,8 +1071,8 @@ function openBalances(){
   openSheet(`<h3>Hvad står der på dine konti nu?</h3>
     <p class="small muted">Skriv saldoen fra bankappen. Appen bruger tallene som udgangspunkt – så passer den med banken fra start. Spring de konti over, du ikke kender.</p>
     <p class="tiny muted" style="margin-top:-4px">💡 Tryk længe på beløbet i bankappen → <i>Kopiér</i>, og sæt det ind her.</p>
-    <label class="f">🏠 Lønkonto <span class="tiny muted">${lk ? `(sidst ${kr(lk.bal)}, ${fmtDate(new Date(lk.ts))})` : '(her lander lønnen)'}</span></label>
-    <input data-bal="lonkonto" inputmode="decimal" placeholder="Saldo i banken">
+    ${salaryOnForbrug() ? '' : `<label class="f">🏠 Lønkonto <span class="tiny muted">${lk ? `(sidst ${kr(lk.bal)}, ${fmtDate(new Date(lk.ts))})` : '(her lander lønnen)'}</span></label>
+    <input data-bal="lonkonto" inputmode="decimal" placeholder="Saldo i banken">`}
     ${defs.map(b => { const v = val(b); return `<label class="f">${b.icon} ${esc(b.name)} <span class="tiny muted">${v !== '' ? `(appen regner med ${kr(v)})` : ''}</span></label><input data-bal="${b.key}" inputmode="decimal" placeholder="Saldo i banken">`; }).join('')}
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="bal-save">Gem saldi</button></div>`, true);
 }
@@ -1177,7 +1180,7 @@ function bankAccounts(){
   /* forklaringer */
   const names = list => [...new Set(list)].slice(0, 5).join(', ') + (list.length > 5 ? ' m.m.' : '');
   by.regninger.what = 'Faste regninger via Betalingsservice' + (by.regninger.fixed.length ? `: ${names(by.regninger.fixed.map(i => i.name))}` : '');
-  fb.what = `Dit betalingskort og Apple Pay til alt det daglige${fb.varIds.length > 1 ? ` – ${fb.varIds.map(id => ACC[id].name).join(', ')}` : ''}. Appen holder styr på, hvad der er til hvad.`;
+  fb.what = `${salaryOnForbrug() ? 'Her lander lønnen. ' : ''}Dit betalingskort og Apple Pay til alt det daglige${fb.varIds.length > 1 ? ` – ${fb.varIds.map(id => ACC[id].name).join(', ')}` : ''}. Appen holder styr på, hvad der er til hvad.`;
   ITEM_SPLIT.forEach(id => { const b = by[id]; if (!b) return; const fx = b.fixed.map(i => i.name), rare = b.items.filter(i => i.kind === 'var' && (i.freq || 'm') !== 'm').map(i => i.name), daily = b.items.filter(i => i.kind === 'var' && (i.freq || 'm') === 'm').map(i => i.name);
     b.what = [fx.length ? `Faste: ${names(fx)}` : '', rare.length ? `Sparer op til: ${names(rare)}` : '', b.card && daily.length ? `Med eget kort: ${names(daily)}` : ''].filter(Boolean).join(' · ') || ACC[id].desc; });
   out.forEach(b => { if (!b.custom) return; const c = customByKey(b.key) || {}; const nm = b.items.map(i => i.name);
@@ -1197,7 +1200,7 @@ function transferList(){
   const out = [];
   bankAccounts().forEach(b => {
     if (b.key === 'invest') S.invest.list.forEach(x => { if (x.monthly > 0) out.push({k: 'inv:' + x.id, name: x.name || 'Investering', amount: Math.round(x.monthly)}); });
-    else if (b.amount >= 1) out.push({k: b.key, name: b.name, amount: b.amount});
+    else if (b.amount >= 1 && !(b.key === 'forbrug' && salaryOnForbrug())) out.push({k: b.key, name: b.name, amount: b.amount});
   });
   return out;
 }
@@ -1225,8 +1228,8 @@ function checklist(){
   const out = [], day = S.payday.mode === 'last' ? 'sidste hverdag i måneden' : `d. ${S.payday.day}.`;
   bankAccounts().forEach(b => {
     if (b.key === 'invest'){ S.invest.list.forEach(x => { if (!(x.monthly > 0)) return; out.push({k: 'opret:inv:' + x.id, t: `Opret investeringskontoen <b>${esc(x.name || 'Investering')}</b> (f.eks. aktiesparekonto i banken eller hos en netbank)`}); out.push({k: 'overf:inv:' + x.id, t: `Fast overførsel: <b>${kr(x.monthly)}</b> til ${esc(x.name || 'investeringskontoen')} hver måned`}); }); return; }
-    out.push({k: 'opret:' + b.key, t: `Opret kontoen <b>"${b.name}"</b>${b.card ? (b.key === 'forbrug' ? ' og flyt dit betalingskort, Apple Pay og MobilePay hertil' : ' og bestil et kort til den – læg det i Apple Pay') : b.pots.length ? ' (uden kort – det er opsparing)' : ''}`});
-    out.push({k: 'overf:' + b.key, t: `Fast overførsel: <b>${kr(b.amount)}</b> fra lønkontoen til ${b.name} hver måned`});
+    out.push({k: 'opret:' + b.key, t: `Opret kontoen <b>"${b.name}"</b>${b.key === 'forbrug' && salaryOnForbrug() ? ' – eller brug den konto, lønnen allerede går ind på' : ''}${b.card ? (b.key === 'forbrug' ? ' og flyt dit betalingskort, Apple Pay og MobilePay hertil' : ' og bestil et kort til den – læg det i Apple Pay') : b.pots.length ? ' (uden kort – det er opsparing)' : ''}`});
+    if (!(b.key === 'forbrug' && salaryOnForbrug())) out.push({k: 'overf:' + b.key, t: `Fast overførsel: <b>${kr(b.amount)}</b> fra ${esc(srcName())} til ${b.name} hver måned`});
     if (b.fixed.length) out.push({k: 'flyt:' + b.key, t: `Flyt de faste betalinger til ${b.name} (Betalingsservice): ${b.fixed.map(f => esc(f.name)).join(', ')}`});
   });
   return out;
@@ -1256,11 +1259,12 @@ function bankHtml(where){
     ${anyCard ? `<p class="tiny muted" style="margin:8px 0 0">💡 Læg de ekstra kort i Apple Pay. Så vælger du bare det rigtige kort i Wallet, når du betaler.</p>` : ''}
   </div>
   <h2>2. Opret disse konti i banken</h2>
+  <div class="card" style="padding:10px 14px"><div class="item" style="grid-template-columns:auto 1fr">${rowToggle('sal-forbrug', 'x', salaryOnForbrug())}<div><div class="iname">Lønnen går ind på Forbrug-kontoen</div><div class="isub">${salaryOnForbrug() ? 'Samme konto til løn og kort – det har de fleste. Overførslerne sendes herfra.' : 'Du har en separat lønkonto, som pengene sendes videre fra.'}</div></div></div></div>
   <p class="small" style="margin:-4px 0 4px"><button class="btn link small" style="padding:0" data-act="ca-new">＋ Opret egen konto (f.eks. Ferie)</button></p>
   <p class="small" style="margin:-4px 0 8px"><button class="btn link small" style="padding:0" data-act="move-posts">↔ Vælg selv, hvilken konto der betaler hvad ›</button></p>
   <div class="card">
     <table class="plan">
-      <tr><td><b>🏠 Lønkonto</b><div class="tiny muted">Den konto, du har nu. Her lander lønnen – og herfra sendes pengene videre.</div></td><td class="r muted small">findes</td></tr>
+      ${salaryOnForbrug() ? '' : `<tr><td><b>🏠 Lønkonto</b><div class="tiny muted">Den konto, du har nu. Her lander lønnen – og herfra sendes pengene videre.</div></td><td class="r muted small">findes</td></tr>`}
       ${acc.map(b => { const ev = (() => { try { const d = reconDefs().find(x => x.key === b.key); return d ? reconExpected(d) : null; } catch (e) { return null; } })(); return `<tr><td data-act="bank-info" data-k="${b.key}" style="cursor:pointer"><b>${b.icon} ${esc(b.name)}</b> <span class="muted">›</span>${ev !== null ? `<div class="tiny" style="color:var(--accent-d)">Står ca. ${kr(ev)}</div>` : ''}${b.card ? ' <span class="pill">💳 kort</span>' : ''}<div class="tiny muted">${esc(b.what)}</div></td><td class="r">${b.key.startsWith('dream:') ? '' : `<button class="btn link tiny" style="padding:0" data-act="env-rename" data-k="${b.key}">✏️ ${b.custom ? 'Ret' : 'Omdøb'}</button>`}</td></tr>`; }).join('')}
     </table>
   </div>
@@ -1268,10 +1272,10 @@ function bankHtml(where){
   <div class="card">
     <p class="tiny muted" style="margin:0 0 6px">Tryk på en linje for at se, hvad den består af.</p>
     <p class="small" style="margin:0 0 8px">Sæt dem op som <b>faste, automatiske overførsler</b> i netbanken – ${transferDay()}. Så flytter pengene sig selv, før du kan nå at bruge dem.</p>
-    <table class="plan">${tl.map(t => `<tr class="go" data-act="bank-info" data-k="${t.k}"><td>Lønkonto → <b>${esc(t.name)}</b></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
+    <table class="plan">${tl.map(t => `<tr class="go" data-act="bank-info" data-k="${t.k}"><td>${esc(srcName())} → <b>${esc(t.name)}</b></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
       <tr><td class="muted small">I alt hver måned</td><td class="r muted small">${kr(sum)}</td></tr></table>
     <button class="btn soft small" style="margin-top:10px" data-act="bal-open">✍️ Skriv saldo på kontiene</button>
-    ${totals().rest >= 1 ? `<p class="tiny muted" style="margin:8px 0 0">Resten, ca. ${kr(Math.round(totals().rest))}, bliver stående på lønkontoen som luft.</p>` : ''}
+    ${totals().rest >= 1 ? `<p class="tiny muted" style="margin:8px 0 0">Resten, ca. ${kr(Math.round(totals().rest))}, bliver stående på ${esc(srcName())} som luft.</p>` : ''}
   </div>
   ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på budgetkontoen, så sæt gerne et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
   <h2>4. Tjekliste <span class="pill ${done === cl.length ? 'ok' : ''}">${done} af ${cl.length}</span></h2>
@@ -1623,7 +1627,7 @@ function envelopes(){
 }
 function envelopesHtml(){
   const e = envelopes(); if (e.length < 2) return '';
-  if (S.lonkonto) e.unshift({b: {icon: '🏠', name: 'Lønkonto'}, val: S.lonkonto.bal, sub: `pr. ${fmtDate(new Date(S.lonkonto.ts))}`, frac: null, color: '#9AA5A0', act: 'bal-open', attr: ''});
+  if (S.lonkonto && !salaryOnForbrug()) e.unshift({b: {icon: '🏠', name: 'Lønkonto'}, val: S.lonkonto.bal, sub: `pr. ${fmtDate(new Date(S.lonkonto.ts))}`, frac: null, color: '#9AA5A0', act: 'bal-open', attr: ''});
   return `<h2>Dine konti i banken</h2>
   <div class="pgrid">${e.map(x => `<button class="env" style="--envc:${x.color}" data-act="${x.act}" ${x.attr}><div style="font-size:20px">${x.b.icon}</div><div class="en">${esc(x.b.name)}</div><div class="ev">${x.val === null ? '–' : (x.val < 0 ? '−' : '') + kr(Math.abs(x.val))}</div>${x.frac !== null ? `<div class="eb"><i style="width:${Math.min(100, Math.max(0, x.frac * 100)).toFixed(0)}%"></i></div>` : ''}<div class="es">${x.sub}</div></button>`).join('')}</div>
   <p class="tiny muted" style="margin:8px 2px 0">Det appen regner med står på hver konto. <button class="btn link tiny" style="padding:0" data-act="bal-open">Skriv saldi</button> · <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="bank">Vælg konti ›</button></p>
@@ -1905,6 +1909,7 @@ function reconExpected(b){
     const mo = new Date(curPeriod().start.getTime() + 5 * DAY).getMonth() + 1;
     v -= b.items.filter(i => i.kind === 'fixed' && dueMonths(i).includes(mo)).reduce((s, i) => s + (i.amount || 0), 0);
     b.varIds.forEach(a => { v += carry[a] || 0; });
+    if (b.key === 'forbrug' && salaryOnForbrug()) v += Math.round(totals().rest);
     S.entries.forEach(e => { if (e.p !== pk) return;
       if (e.type === 'expense' && entryBank(e) === b.key) v -= e.amount;
       if (e.type === 'income' && b.varIds.includes(e.to)) v += e.amount;
@@ -2829,6 +2834,7 @@ document.addEventListener('change', e => {
   else if (t === 'recon-freq'){ S.reconFreq = S.reconFreq || {}; S.reconFreq[id] = el.value; save(); rerenderKeep(); return; }
   else if (t === 'bank-split'){ S.bankSplit = S.bankSplit || {}; S.bankSplit[id] = el.checked; S.bankCard = S.bankCard || {}; if (el.checked && S.bankCard[id] === undefined) S.bankCard[id] = id === 'tantfjas'; save(); rerenderKeep(); return; }
   else if (t === 'item-bank'){ const it = itemById(id); if (it){ setItemBank(it, el.value); save(); if (document.querySelector('#sheetBody [data-ch="item-bank"]') && el.closest('#sheetBody')) { openMovePosts(); render(); } else rerenderKeep(); toast(`${esc(it.name)} betales nu fra ${esc(envName(itemBank(it)))}.`); } return; }
+  else if (t === 'sal-forbrug'){ S.salaryOnForbrug = el.checked; save(); rerenderKeep(); return; }
   else if (t === 'feat-on'){ S.features = S.features || {level: 1, on: {}}; S.features.on = {...(S.features.on || {}), [id]: el.checked}; save(); rerenderKeep(); return; }
   else if (t === 'pot-on'){ const d = pot(id); if (d){ d.on = el.checked; save(); rerenderKeep(); if (typeof refreshAvail === 'function') refreshAvail(); } return; }
   else if (t === 'bank-card'){ S.bankCard = S.bankCard || {}; S.bankCard[id] = el.checked; save(); rerenderKeep(); return; }
