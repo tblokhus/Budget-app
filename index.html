@@ -1613,7 +1613,7 @@ function reassignAccounts(){
 function homeGroups(){
   const h = S.household, g = [], mad = ownItem('mad');
   g.push({key: 'hverdag', name: ACC.hverdag.name, ic: '🛒', acc: mad ? accOf(mad) : 'hverdag', def: 'dagligvarer', tags: [...TAGS.hverdag, ...(h.pet ? TAGS.pet : [])]});
-  g.push({key: 'tantfjas', name: 'Fornøjelser', ic: '☕', acc: 'tantfjas', tags: TAGS.tantfjas});
+  if (!funUnused()) g.push({key: 'tantfjas', name: 'Fornøjelser', ic: '☕', acc: 'tantfjas', tags: TAGS.tantfjas});
   activeItems().filter(it => it.kind === 'var' && it.person).forEach(it => {
     const kid = !['a1', 'a2'].includes(it.person);
     g.push({key: 'p:' + it.id, name: personName(it.person), sub: it.name, ic: it.ic, acc: accOf(it), item: it.id, tags: kid ? TAGS.kid : [], simple: !kid,
@@ -1814,6 +1814,7 @@ function nextNudge(){
   return f ? {k: f[0], ic: f[2], t: f[3], txt: f[4], btn: f[5]} : null;
 }
 /* Mad og husholdning uden lommepenge (de vises på deres egen linje) */
+const funUnused = () => { const st = accStatus('tantfjas'); return st.budget <= 0 && st.spent <= 0; };
 function foodStatus(pk = curPeriod().key){
   const st = accStatus('hverdag', pk), ps = activeItems().filter(it => it.kind === 'var' && (it.person || it.id === 'diverse') && accOf(it) === 'hverdag' && !offBudget(it));
   const pb = ps.reduce((x, it) => x + postLeft(it, pk).budget, 0), psp = ps.reduce((x, it) => x + postLeft(it, pk).spent, 0);
@@ -1908,7 +1909,7 @@ function vHome(){
   <div class="hero">
     ${d.st.budget > 0 ? `<div class="lbl">Du kan bruge cirka</div><div class="big">${kr(Math.max(0, d.perDay))}</div><div class="msg">om dagen på fornøjelser · ${esc(shortMsg(d))}</div>`
       : `<div class="lbl">${esc(ACC.hverdag.name)}</div><div class="big">${kr(fs.left)}</div><div class="msg">tilbage til løn</div>`}
-    <div class="rows">${row('acc-open', 'data-id="hverdag"', ACC.hverdag.icon, ACC.hverdag.name, fs)}${row('acc-open', 'data-id="tantfjas"', ACC.tantfjas.icon, ACC.tantfjas.name, accStatus('tantfjas'))}${pRows.map(r => row('post-open', `data-k="${r.key}"`, r.ic, pRows.length > 1 ? r.short : 'Lommepenge', {spent: r.spent, budget: r.budget})).join('')}${hasRes ? `<button class="hr" data-act="res-open"><span class="n">🗓️ Sat til side</span><span class="hb" style="background:none"></span><span class="v">${reserveTotal() < 0 ? '−' + kr(-reserveTotal()) : kr(reserveTotal())}</span></button>` : ''}</div>
+    <div class="rows">${row('acc-open', 'data-id="hverdag"', ACC.hverdag.icon, ACC.hverdag.name, fs)}${funUnused() ? '' : row('acc-open', 'data-id="tantfjas"', ACC.tantfjas.icon, ACC.tantfjas.name, accStatus('tantfjas'))}${pRows.map(r => row('post-open', `data-k="${r.key}"`, r.ic, pRows.length > 1 ? r.short : 'Lommepenge', {spent: r.spent, budget: r.budget})).join('')}${hasRes ? `<button class="hr" data-act="res-open"><span class="n">🗓️ Sat til side</span><span class="hb" style="background:none"></span><span class="v">${reserveTotal() < 0 ? '−' + kr(-reserveTotal()) : kr(reserveTotal())}</span></button>` : ''}</div>
   </div>
   ${Date.now() - (S.created || 0) < 7 * DAY ? `<p class="tiny muted" style="margin:6px 2px 0">Beløbet er det, der er tilbage. Den lille streg viser, hvor langt du er i måneden – er bjælken kortere, ligger du godt.` : `<p class="tiny muted" style="margin:6px 2px 0">`} <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="overblik">Alle konti ›</button></p>
   ${slot.html ? `<div style="margin-top:12px">${slot.html}</div>` : ''}
@@ -1941,7 +1942,7 @@ function envelopesHtml(){
 }
 function vOverview(){
   const p = curPeriod();
-  const accs = varAccounts();
+  const accs = varAccounts().filter(a => a.id !== 'tantfjas' || !funUnused());
   const dreams = [...realDreams(), buffer()].filter(Boolean);
   return `
   <h1>Overblik</h1>
