@@ -411,6 +411,7 @@ function migrate(d){
   TEMPLATE.forEach(t => { if (!have.has(t.id)) s.items.push({...t, on: false}); });
   s.items.forEach(i => { const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.cond = t.cond; if (i.mStart === undefined && t.mStart) i.mStart = t.mStart; } });
   if (!d.bankSplit){
+    if (d.setupDone) s.news = {...(d.news || {}), bank: true};
     const bc = d.bankCards !== undefined ? d.bankCards : (Object.keys(d.checklist || {}).length ? 'each' : 1);
     s.bankSplit = {}; s.bankCard = {}; s.dreamSplit = false;
     if (bc === 2){ s.bankSplit.tantfjas = true; s.bankCard.tantfjas = true; }
@@ -988,7 +989,7 @@ function changesBanner(where){
   const ch = transferChanges(); if (!ch.length) return '';
   return `<div class="card amber small"><b>🏦 Ret dine faste overførsler i banken</b>
     <p style="margin:6px 0 8px">Budgettet er ændret, så beløbene passer ikke længere:</p>
-    ${ch.map(c => `<div class="between" style="padding:3px 0"><span>${esc(c.name)}</span><span>${c.gone ? `<s>${kr(c.old)}</s> → stop overførslen` : c.isNew ? `ny: <b>${kr(c.amount)}</b>` : `<s>${kr(c.old)}</s> → <b>${kr(c.amount)}</b>`}</span></div>`).join('')}
+    ${ch.map(c => { const on = (S.bankAck || {})['_n:' + c.k]; return `<div class="between" style="padding:3px 0"><span>${on && on !== c.name && !c.gone ? `${esc(on)} <span class="tiny muted">(omdøb til ${esc(c.name)})</span>` : esc(c.name)}</span><span style="white-space:nowrap;margin-left:8px">${c.gone ? `<s>${kr(c.old)}</s> → stop` : c.isNew ? `ny: <b>${kr(c.amount)}</b>` : `<s>${kr(c.old)}</s> → <b>${kr(c.amount)}</b>`}</span></div>`; }).join('')}
     <div class="row" style="gap:8px;margin-top:10px">${where !== 'bank' ? '<button class="btn ghost small" data-act="tab" data-tab="bank">Se planen</button>' : ''}<button class="btn small" data-act="ack-transfers">Jeg har rettet dem</button></div></div>`;
 }
 function checklist(){
@@ -1314,6 +1315,9 @@ function vHome(){
   const lp = postsFor(curPeriod().key, false).find(r => r.key === 'i:toej');
   return `
   <div class="between" style="margin-bottom:4px"><h1 style="font-size:25px;margin:0">Hej${S.name ? ' ' + esc(firstName(S.name)) : ''}</h1><span class="pill" style="white-space:nowrap">${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til løn</span></div>
+  ${S.news && S.news.bank ? `<div class="card soft"><div class="small"><b>✨ Nyt: Vælg hvor mange konti du vil have i banken</b></div>
+    <p class="small" style="margin:6px 0 10px">De fleste bruger ét kort til alt. Så er der færre konti at holde styr på – appen deler stadig pengene op for dig, og det ugentlige tjek holder tallene ærlige.</p>
+    <div class="row" style="gap:8px"><button class="btn small" data-act="news-bank" data-go="1">Se forslaget</button><button class="btn ghost small" data-act="news-bank">Ikke nu</button></div></div>` : ''}
   ${changesBanner('home')}
   ${gap > 0 ? `<div class="card warm banner"><span class="grow small"><b>Dit budget går ikke op.</b> Du har planlagt ${kr(gap)} mere ud om måneden, end der kommer ind. Ret beløbene, så pengene slår til.</span><button class="btn small" data-act="edit-open">Ret</button></div>` : ''}
   <div class="hero">
@@ -2321,6 +2325,7 @@ const ACT = {
   'recon-open': openRecon, 'recon-check': reconCheck,
   'recon-apply': () => reconApply(),
   'recon-quick': quickRecon,
+  'news-bank': el => { S.news = {...(S.news || {}), bank: false}; save(); if (el.dataset.go){ UI.tab = 'bank'; render(); window.scrollTo(0, 0); } else rerenderKeep(); },
   'cash-open': openCash, 'cash-save': saveCash,
   'group-open': el => openGroup(el.dataset.g),
   'group-save': el => saveGroup(el.dataset.g),
@@ -2487,7 +2492,7 @@ document.addEventListener('visibilitychange', () => {
 
 /* ---------- start ---------- */
 syncPersons();
-if (S.setupDone && !S._ackInit){ S.bankAck = S.bankAck || {}; try { transferList().forEach(t => { if (S.checklist['overf:' + t.k]){ S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; } }); } catch (e) {} S._ackInit = true; save(); }
+if (S.setupDone && !S._ackInit){ S.bankAck = S.bankAck || {}; try { transferList().forEach(t => { if (S.checklist['overf:' + t.k]){ S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; } }); if (S.checklist['overf:hverdag'] && S.bankAck.forbrug === undefined){ S.bankAck.forbrug = Math.round(totals().per.hverdag); S.bankAck['_n:forbrug'] = 'Hverdag'; } } catch (e) {} S._ackInit = true; save(); }
 render();
 checkRollover();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
