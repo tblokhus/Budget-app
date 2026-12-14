@@ -305,6 +305,7 @@ const TEMPLATE = [
   T('abonnement','spotify','Spotify eller anden musik',119,'m','regninger','fixed',false,''),
   T('abonnement','icloud','iCloud / lagerplads',29,'m','regninger','fixed',false,''),
   T('abonnement','fitness','Fitness',249,'m','regninger','fixed',false,''),
+  T('abonnement','linser','Linseabonnement',199,'m','regninger','fixed',false,'Linser og væske, der sendes automatisk og trækkes hver måned. Har du det, så tjek om briller-posten kan sættes ned.', {ic:'👁️'}),
   T('andet','loensikring','Lønsikring',1500,'q','regninger','fixed',false,'Supplerer dagpengene, hvis du mister jobbet. Betales typisk kvartalsvis.', {mStart:1}),
   T('andet','sygeforsikring','Sygeforsikring (f.eks. "danmark")',120,'m','regninger','fixed',false,'Giver tilskud til tandlæge, fysioterapi, briller m.m.'),
   T('andet','afbetaling','Afbetaling (telefon, møbler o.l.)',0,'m','regninger','fixed',false,'Køb på afbetaling og "køb nu – betal senere" skal med her, ellers forsvinder pengene uden at man opdager det.'),
@@ -318,7 +319,7 @@ const TEMPLATE = [
   T('pleje','negle','Negle og skønhed',300,'m','pleje','var',false,'Negle, vipper, bryn, massage o.l.', {ic:'💅'}),
   T('pleje','hudpleje','Hudpleje og plejeprodukter',250,'m','pleje','var',true,'Creme, shampoo, deodorant, barbering, makeup, parfume – det du bruger på dig selv.', {ic:'🧴'}),
   T('pleje','tandlaege','Tandlæge',1200,'y','pleje','var',true,'Et eftersyn om året plus lidt ekstra.', {ic:'🦷'}),
-  T('pleje','briller','Briller eller linser',1500,'y','pleje','var',false,'', {ic:'👓'}),
+  T('pleje','briller','Briller og linser (køb selv)',1500,'y','pleje','var',false,'Nye briller, eller linser du køber selv efter behov. Sæt det, du bruger om året.', {ic:'👓'}),
   T('dyr','dyrfoder','Foder og udstyr',300,'m','hverdag','var',true,'', {ic:'🐾', cond:'pet'}),
   T('dyr','dyrforsikring','Dyreforsikring',2400,'y','regninger','fixed',true,'', {cond:'pet'}),
   T('dyr','dyrlaege','Dyrlæge',1500,'y','hverdag','var',true,'', {ic:'🩺', cond:'pet'}),
@@ -339,7 +340,7 @@ const TEMPLATE = [
   T('boern','boernandet','Andet til børnene',300,'m','boern','var',true,'Fødselsdage, udflugter, skoleting.', {ic:'🎈', cond:'kids'}),
 ];
 const FAVORITES = ['mad','toej','toej_a2','braendstof'];
-const REMEMBER = ['billaan','grundejer','husvarme','vinduespudser','loensikring','sygeforsikring','afbetaling','netflix','viaplay','max','disney','tv2play','spotify','icloud','fitness','frisor','negle','tandlaege','briller','gaver','indbo','fagforening','akasse','sulan'];
+const REMEMBER = ['billaan','grundejer','husvarme','vinduespudser','loensikring','sygeforsikring','afbetaling','netflix','viaplay','max','disney','tv2play','spotify','icloud','fitness','frisor','negle','tandlaege','briller','linser','gaver','indbo','fagforening','akasse','sulan'];
 
 const INCOME_TEMPLATE = [
   {id:'loen', name:'Løn efter skat', amount:0, freq:'m', on:true, info:'Det beløb, der faktisk lander på din konto. Står nederst på lønsedlen som "til udbetaling".'},
@@ -401,7 +402,7 @@ function migrate(d){
   const have = new Set((s.items || []).map(i => i.id));
   TEMPLATE.forEach(t => { if (!have.has(t.id)) s.items.push({...t, on: false}); });
   s.items.forEach(i => { const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.cond = t.cond; if (i.mStart === undefined && t.mStart) i.mStart = t.mStart; } });
-  const RENAME = {'Hudpleje og makeup': 'Hudpleje og plejeprodukter', 'Negle': 'Negle og skønhed'};
+  const RENAME = {'Hudpleje og makeup': 'Hudpleje og plejeprodukter', 'Negle': 'Negle og skønhed', 'Briller eller linser': 'Briller og linser (køb selv)'};
   s.items.forEach(i => { if (RENAME[i.name]){ const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.name = t.name; i.ic = t.ic; i.info = t.info; } } });
   s.items.forEach(i => {
     if (i.person && i.name === 'Tøj og sko'){ if (i.person === 'a1' || i.person === 'a2'){ i.name = 'Lommepenge'; i.ic = '👛'; } else i.name = 'Forbrug'; }
