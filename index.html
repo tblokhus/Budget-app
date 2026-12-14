@@ -772,7 +772,7 @@ function wAccounts(){
   const opt = ACCOUNTS.filter(a => !a.core && !a.invest);
   return `
   <h1>Dine konti</h1>
-  <p class="lead">Tanken er enkel: hver ting har sin egen konto i banken. Så kan du altid se, hvad pengene er til – og du kommer ikke til at bruge regningspengene på noget sjovt.</p>
+  <p class="lead">I appen deler vi pengene op i konti, så du altid kan se, hvad de er til – og ikke kommer til at bruge regningspengene på noget sjovt. I banken behøver du ikke en konto til hver: til sidst vælger du, hvor mange kort og konti du vil have.</p>
   <div class="card">
     ${ACCOUNTS.filter(a => a.core).map(a => `
       <div class="item"><div style="font-size:24px">${a.icon}</div>
@@ -831,7 +831,7 @@ function wDreams(){
   <p class="lead">Et budget handler ikke om at spare for at spare. Det handler om at have råd til det, der betyder noget for dig.</p>
   <h2>🛟 Først: en buffer</h2>
   <div class="card">
-    <p class="small">En buffer er penge til det uventede – en tandlægeregning, en ødelagt telefon. Med en buffer behøver én uventet regning ikke at vælte det hele. Et godt mål er cirka én måneds udgifter (for dig ca. ${kr(roundUp(fixedMonth, 500))}).</p>
+    <p class="small">En buffer er penge til det uventede – en tandlægeregning, en ødelagt telefon. Med en buffer behøver én uventet regning ikke at vælte det hele. ${(buffer() || {}).target && Math.abs((buffer() || {}).target - roundUp(fixedMonth, 500)) > 999 ? `Start gerne med målet herunder. På sigt er én måneds udgifter godt – for dig ca. ${kr(roundUp(fixedMonth, 500))}.` : `Et godt mål er cirka én måneds udgifter – for dig ca. ${kr(roundUp(fixedMonth, 500))}.`}</p>
     <div class="row"><div class="grow"><label class="f">Mål</label><input data-in="dream" data-id="buffer" data-f="target" inputmode="decimal" value="${b.target || ''}"></div>
     <div class="grow"><label class="f">Pr. måned</label><input data-in="dream" data-id="buffer" data-f="monthly" inputmode="decimal" value="${b.monthly || ''}"></div></div>
     <label class="f">Har du allerede noget sparet op?</label><input data-in="dream" data-id="buffer" data-f="saved" inputmode="decimal" value="${b.saved || ''}" placeholder="0 kr.">
@@ -907,7 +907,7 @@ function bankPlan(){
   });
 }
 function transferDay(){
-  return S.payday.mode === 'last' ? 'første hverdag efter lønningsdag (sidste hverdag i måneden)' : `dagen efter d. ${S.payday.day}. (første hverdag efter lønnen)`;
+  return S.payday.mode === 'last' ? 'samme dag som lønnen går ind (sidste hverdag i måneden)' : `samme dag som lønnen går ind (d. ${S.payday.day}. – eller hverdagen før, hvis det er en weekend)`;
 }
 /* bankkonti: appens konti samlet efter hvor mange betalingskort man vil bruge */
 function bankAccounts(){
@@ -1378,12 +1378,19 @@ function openStart(){
   const p = curPeriod();
   openSheet(`<h3>Hvor mange penge har du lige nu?</h3>
     <p class="small muted">Din lønperiode startede ${fmtDate(p.start)}, så noget er måske allerede brugt. Skriv, hvad der er tilbage til hver ting, indtil du får løn igen – så passer tallene fra start.</p>
+    ${varAccounts().length > 1 && S.bankCards !== 'each' ? `<label class="f">💳 Det står på din konto i alt <span class="tiny muted">(nemmest, hvis du har ét kort)</span></label><input data-start-total inputmode="decimal" placeholder="F.eks. 6.200 kr.">
+    <p class="tiny muted" style="margin:4px 0 2px">Appen fordeler beløbet efter dit budget. Eller skriv det for hver konto:</p>` : ''}
     ${varAccounts().map(a => `<label class="f">${a.icon} ${a.name}</label><input data-start="${a.id}" inputmode="decimal" placeholder="${krs(accStatus(a.id).left)} kr. (hele budgettet)">`).join('')}
     <div class="btns"><button class="btn ghost" data-act="start-skip">Spring over</button><button class="btn" data-act="start-save">Gem</button></div>
     <p class="tiny muted">Spring over, hvis du lige har fået løn. Fra næste lønningsdag bruger appen de fulde budgetter.</p>`, true);
 }
 function saveStart(){
   const cur = curPeriod().key, carry = S.carry[cur] = S.carry[cur] || {};
+  const totEl = document.querySelector('[data-start-total]'), anyOne = [...document.querySelectorAll('[data-start]')].some(i => i.value.trim() !== '');
+  if (totEl && totEl.value.trim() !== '' && !anyOne){
+    const tot = parseAmount(totEl.value), accs = varAccounts(), lefts = accs.map(a => Math.max(0, accStatus(a.id, cur).left)), sum = lefts.reduce((x, y) => x + y, 0) || 1;
+    accs.forEach((a, k) => { const v = Math.round(tot * lefts[k] / sum); carry[a.id] = (carry[a.id] || 0) + (v - accStatus(a.id, cur).left); });
+  }
   document.querySelectorAll('[data-start]').forEach(i => {
     if (i.value.trim() === '') return;
     const a = i.dataset.start, v = parseAmount(i.value), st = accStatus(a, cur);
