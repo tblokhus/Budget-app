@@ -1061,6 +1061,44 @@ function bankSelect(it){
   if (!ch.some(c => c[0] === cur)) ch.push([cur, envName(cur)]);
   return `<select data-ch="item-bank" data-id="${it.id}" style="width:auto;max-width:100%;padding:5px 26px 5px 9px;font-size:14px">${ch.map(([k, l]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
 }
+/* ---------- indtast hvad der står på kontiene nu ---------- */
+function openBalances(){
+  const defs = reconDefs(), lk = S.lonkonto;
+  const val = b => { const v = reconExpected(b); return v === null ? '' : v; };
+  openSheet(`<h3>Hvad står der på dine konti nu?</h3>
+    <p class="small muted">Skriv saldoen fra bankappen. Appen bruger tallene som udgangspunkt – så passer den med banken fra start. Spring de konti over, du ikke kender.</p>
+    <p class="tiny muted" style="margin-top:-4px">💡 Tryk længe på beløbet i bankappen → <i>Kopiér</i>, og sæt det ind her.</p>
+    <label class="f">🏠 Lønkonto <span class="tiny muted">${lk ? `(sidst ${kr(lk.bal)}, ${fmtDate(new Date(lk.ts))})` : '(her lander lønnen)'}</span></label>
+    <input data-bal="lonkonto" inputmode="decimal" placeholder="Saldo i banken">
+    ${defs.map(b => { const v = val(b); return `<label class="f">${b.icon} ${esc(b.name)} <span class="tiny muted">${v !== '' ? `(appen regner med ${kr(v)})` : ''}</span></label><input data-bal="${b.key}" inputmode="decimal" placeholder="Saldo i banken">`; }).join('')}
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="bal-save">Gem saldi</button></div>`, true);
+}
+function saveBalances(){
+  const now = Date.now(), cur = curPeriod().key, defs = reconDefs();
+  S.reconBank = S.reconBank || {}; S.reconLast = S.reconLast || {}; S.billStart = S.billStart || {};
+  let n = 0;
+  document.querySelectorAll('[data-bal]').forEach(i => {
+    if (i.value.trim() === '') return; const k = i.dataset.bal, v = Math.round(parseAmount(i.value)); n++;
+    if (k === 'lonkonto'){ S.lonkonto = {bal: v, ts: now}; return; }
+    const b = defs.find(x => x.key === k); if (!b) return;
+    if (b.type === 'spend'){
+      const exp = reconExpected(b), diff = v - exp, ids = b.varIds.length ? b.varIds : ['hverdag'];
+      const carry = S.carry[cur] = S.carry[cur] || {}, lefts = ids.map(id => Math.max(0, accStatus(id, cur).left)), sum = lefts.reduce((x, y) => x + y, 0);
+      let rest = Math.round(diff); ids.forEach((id, j) => { const part = j === ids.length - 1 ? rest : Math.round(diff * (sum > 0 ? lefts[j] / sum : 1 / ids.length)); rest -= part; carry[id] = (carry[id] || 0) + part; });
+    } else if (b.type === 'save' && b.key !== 'invest'){
+      const ds = b.pots.map(d => dreamById(d.id)).filter(Boolean), target = v - bankReserve(b).left, tot = ds.reduce((x, d) => x + (d.saved || 0), 0);
+      S.envAdj = S.envAdj || {};
+      if (ds.length){ delete S.envAdj[k]; const t2 = Math.max(0, target); if (tot > 0) ds.forEach(d => d.saved = Math.round((d.saved || 0) / tot * t2)); else ds[0].saved = t2; if (target < 0) S.envAdj[k] = target; }
+      else S.envAdj[k] = target;
+    } else {
+      S.reconBank[k] = {bal: v, ts: now};
+      if (ACC[k]) S.billStart[k] = v;
+    }
+    S.reconLast[k] = now;
+  });
+  save(); closeSheet(); rerenderKeep();
+  toast(n ? 'Saldierne er gemt. Nu tager appen udgangspunkt i dem.' : 'Der blev ikke skrevet noget.');
+}
 function openBankInfo(k){
   if (String(k).startsWith('inv:')) k = 'invest';
   const b = bankAccounts().find(x => x.key === k); if (!b) return;
@@ -1218,6 +1256,7 @@ function bankHtml(where){
     ${anyCard ? `<p class="tiny muted" style="margin:8px 0 0">💡 Læg de ekstra kort i Apple Pay. Så vælger du bare det rigtige kort i Wallet, når du betaler.</p>` : ''}
   </div>
   <h2>2. Opret disse konti i banken</h2>
+  <p class="small" style="margin:-4px 0 4px"><button class="btn link small" style="padding:0" data-act="bal-open">✍️ Skriv, hvad der står på kontiene nu</button></p>
   <p class="small" style="margin:-4px 0 4px"><button class="btn link small" style="padding:0" data-act="ca-new">＋ Opret egen konto (f.eks. Ferie)</button></p>
   <p class="small" style="margin:-4px 0 8px"><button class="btn link small" style="padding:0" data-act="move-posts">↔ Vælg selv, hvilken konto der betaler hvad ›</button></p>
   <div class="card">
@@ -1583,9 +1622,10 @@ function envelopes(){
 }
 function envelopesHtml(){
   const e = envelopes(); if (e.length < 2) return '';
+  if (S.lonkonto) e.unshift({b: {icon: '🏠', name: 'Lønkonto'}, val: S.lonkonto.bal, sub: `pr. ${fmtDate(new Date(S.lonkonto.ts))}`, frac: null, color: '#9AA5A0', act: 'bal-open', attr: ''});
   return `<h2>Dine konti i banken</h2>
   <div class="pgrid">${e.map(x => `<button class="env" style="--envc:${x.color}" data-act="${x.act}" ${x.attr}><div style="font-size:20px">${x.b.icon}</div><div class="en">${esc(x.b.name)}</div><div class="ev">${x.val === null ? '–' : (x.val < 0 ? '−' : '') + kr(Math.abs(x.val))}</div>${x.frac !== null ? `<div class="eb"><i style="width:${Math.min(100, Math.max(0, x.frac * 100)).toFixed(0)}%"></i></div>` : ''}<div class="es">${x.sub}</div></button>`).join('')}</div>
-  <p class="tiny muted" style="margin:8px 2px 0">Det appen regner med står på hver konto. <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="bank">Vælg konti ›</button></p>
+  <p class="tiny muted" style="margin:8px 2px 0">Det appen regner med står på hver konto. <button class="btn link tiny" style="padding:0" data-act="bal-open">Skriv saldi</button> · <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="bank">Vælg konti ›</button></p>
   <h2>Budget denne måned</h2>`;
 }
 function vOverview(){
@@ -1687,7 +1727,7 @@ function openStart(){
     <p class="tiny muted" style="margin:4px 0 2px">Appen fordeler beløbet efter dit budget. Eller skriv det for hver konto:</p>` : ''}
     ${varAccounts().map(a => `<label class="f">${a.icon} ${a.name}</label><input data-start="${a.id}" inputmode="decimal" placeholder="${krs(accStatus(a.id).left)} kr. (hele budgettet)">`).join('')}
     <div class="btns"><button class="btn ghost" data-act="start-skip">Spring over</button><button class="btn" data-act="start-save">Gem</button></div>
-    <p class="tiny muted">Spring over, hvis du lige har fået løn. Fra næste lønningsdag bruger appen de fulde budgetter.</p>`, true);
+    <p class="tiny muted">Spring over, hvis du lige har fået løn. Fra næste lønningsdag bruger appen de fulde budgetter.${feat('bank') ? ' Saldoen på Budgetkonto og opsparing kan du skrive under Bank og overførsler.' : ''}</p>`, true);
 }
 function saveStart(){
   const cur = curPeriod().key, carry = S.carry[cur] = S.carry[cur] || {};
@@ -2693,7 +2733,7 @@ const ACT = {
       if (S.checklist[k] && t){ S.bankAck[tk] = t.amount; S.bankAck['_n:' + tk] = t.name; } else { delete S.bankAck[tk]; delete S.bankAck['_n:' + tk]; } }
     save(); rerenderKeep(); },
   'env-rename': el => openEnvRename(el.dataset.k),
-  'move-posts': openMovePosts, 'bank-info': el => openBankInfo(el.dataset.k), 'ca-new': () => openCustomAcc(null), 'ca-save': el => saveCustomAcc(el.dataset.k || null), 'ca-del': el => { closeSheet(); delCustomAcc(el.dataset.k); }, 'env-open': el => openEnv(el.dataset.k),
+  'move-posts': openMovePosts, 'bal-open': openBalances, 'bal-save': saveBalances, 'bank-info': el => openBankInfo(el.dataset.k), 'ca-new': () => openCustomAcc(null), 'ca-save': el => saveCustomAcc(el.dataset.k || null), 'ca-del': el => { closeSheet(); delCustomAcc(el.dataset.k); }, 'env-open': el => openEnv(el.dataset.k),
   'feat-level': el => { S.features = {level: Number(el.dataset.v), on: {}}; save(); rerenderKeep(); toast(`${LEVELS[S.features.level].ic} ${LEVELS[S.features.level].name} er slået til.`); },
   'nudge-yes': el => { const k = el.dataset.k; S.features = S.features || {level: 1, on: {}}; if (k === 'full') S.features = {level: 3, on: {}}; else S.features.on = {...(S.features.on || {}), [k]: true}; save();
     const go = {bank: 'bank', report: 'rapport'}[k]; if (go){ UI.tab = go; render(); window.scrollTo(0, 0); } else rerenderKeep(); toast('Slået til. Du kan altid ændre det under Mere → Funktioner.'); },
