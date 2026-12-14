@@ -308,7 +308,8 @@ const TEMPLATE = [
   T('bolig','husvarme','Varme (fjernvarme, gas eller olie)',1200,'m','regninger','fixed',false,'Har du varmepumpe, ligger varmen i el-regningen.', {cond:'hus'}),
   T('bolig','husforsikring','Husforsikring',700,'m','regninger','fixed',true,'Dækker selve huset ved brand, storm, vandskade m.m.', {cond:'hus'}),
   T('bolig','grundejer','Grundejerforening',2300,'y','regninger','fixed',false,'Fællesudgifter til veje, grønne områder m.m.', {cond:'hus', mStart:9}),
-  T('bolig','varmeservice','Serviceaftale (varmepumpe, fyr)',4000,'y','regninger','fixed',true,'Årligt eftersyn af varmepumpe, gasfyr eller lignende.', {cond:'hus', mStart:3}),
+  T('bolig','varmeservice','Serviceaftale (varmepumpe, fyr)',4000,'y','regninger','fixed',true,'Årligt eftersyn af varmepumpe, gasfyr eller lignende.', {cond:'hus', mStart:3, ic:'🔧'}),
+  T('bolig','husvedl','Vedligehold af huset',1500,'m','regninger','var',true,'Maling, VVS, tag, have og det, der går i stykker. Pengene lægges til side på Budgetkontoen hver måned og står klar, når håndværkeren skal betales. En tommelfingerregel er ca. 1 % af husets værdi om året.', {cond:'hus', ic:'🏠'}),
   T('bolig','vinduespudser','Vinduespudser',150,'m','regninger','fixed',false,'', {cond:'hus'}),
   T('bolig','varme','Varme og vand (a conto)',750,'m','regninger','fixed',true,'Kun hvis det ikke allerede er med i huslejen. Det afregnes én gang om året, så der kan komme en efterregning.', {cond:'notHus'}),
   T('bolig','el','El',350,'m','regninger','fixed',true,'Typisk betalt hver måned eller hvert kvartal.'),
@@ -426,7 +427,7 @@ function migrate(d){
   // nye skabelonposter i fremtidige versioner tilføjes uden at røre eksisterende
   const have = new Set((s.items || []).map(i => i.id));
   TEMPLATE.forEach(t => { if (!have.has(t.id)) s.items.push({...t, on: false}); });
-  s.items.forEach(i => { const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.cond = t.cond; if (i.mStart === undefined && t.mStart) i.mStart = t.mStart; } });
+  s.items.forEach(i => { const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.cond = t.cond; if (i.mStart === undefined && t.mStart) i.mStart = t.mStart; if (!i.ic && t.ic) i.ic = t.ic; } });
   if (!d.bankSplit){
     const bc = d.bankCards !== undefined ? d.bankCards : (Object.keys(d.checklist || {}).length ? 'each' : 1);
     s.bankSplit = {}; s.bankCard = {}; s.dreamSplit = false;
@@ -446,6 +447,14 @@ function migrate(d){
     s.items.forEach(i => { if (i.kind === 'fixed' && (i.freq || 'm') !== 'm' && /vedlige/i.test(i.name || '')){ i.kind = 'var'; i.save = true; i.saveSince = Date.now(); i.saveStart = 0; } });
   }
   s._res2 = true;
+  if (!d._res3){
+    const hv = (s.dreams || []).find(x => x.id === 'husvedl'), it = s.items.find(i => i.id === 'husvedl');
+    if (it){
+      if (hv){ it.on = true; it.kind = 'var'; it.freq = 'm'; it.amount = Math.round(hv.monthly || 0); it.touched = true; it.save = true; it.saveSince = Date.now(); it.saveStart = Math.round((hv.saved || 0) - (hv.monthly || 0)); s.dreams = s.dreams.filter(x => x !== hv); }
+      else if (d.setupDone) it.on = false;
+    }
+  }
+  s._res3 = true;
   if (!d.features) s.features = {level: d.setupDone ? 3 : 1, on: {}};
   if (!s.snooze) s.snooze = {};
   if (s.salaryOnForbrug === undefined) s.salaryOnForbrug = !(d.bankAck && d.bankAck.forbrug !== undefined);
@@ -1345,6 +1354,7 @@ function itemReserve(it){
 function defaultItemBank(it){
   const a = accOf(it);
   if (it.kind === 'fixed') return bankTargetFixed(a);
+  if (a === 'regninger') return 'regninger';
   if ((it.freq || 'm') === 'm') return cardBank(a);
   if (ITEM_SPLIT.includes(a) && isOwn(a)) return a;
   return a === 'regninger' || ACC[a]?.fallback === 'regninger' ? 'regninger' : 'forbrug';
@@ -2904,9 +2914,6 @@ function applyHousehold(){
   if (tr && !tr.touched && !tr._set){ tr.on = !h.car; }
   const el = itemById('el');
   if (el && !el.touched) el.amount = h.housing === 'hus' ? 1000 : 350;
-  const hv = S.dreams.find(d => d.id === 'husvedl');
-  if (h.housing === 'hus' && !hv) S.dreams.push({id: 'husvedl', name: 'Vedligehold af huset', emoji: '🏠', target: 0, monthly: 1500, saved: 0, fixed: true});
-  if (h.housing !== 'hus' && hv && !hv.saved) S.dreams = S.dreams.filter(d => d.id !== 'husvedl');
   syncPersons();
 }
 function nextStep(){
@@ -2979,7 +2986,7 @@ const ACT = {
   },
   'item-kind': el => { const it = itemById(el.dataset.id), k = el.dataset.v; if (!it || it.kind === k) return;
     it.kind = k;
-    if (k === 'var'){ if (!ACC[it.acc] || ['regninger', 'buffer', 'droemme', 'invest', 'rejse', 'opsparing'].includes(it.acc)) it.acc = 'hverdag'; it.fav = true; }
+    if (k === 'var'){ if (!ACC[it.acc] || ['regninger', 'buffer', 'droemme', 'invest', 'rejse', 'opsparing'].includes(it.acc)){ if (!(it.acc === 'regninger' && it.g === 'bolig')) it.acc = 'hverdag'; } it.fav = it.acc !== 'regninger'; }
     else { it.fav = false; if ((it.freq || 'm') !== 'm' && !it.mStart) it.mStart = new Date().getMonth() + 1; }
     if (it.bank && !resolveBank(it.bank)) delete it.bank;
     reassignAccounts(); save(); rerenderKeep(); if (typeof refreshAvail === 'function') refreshAvail();
