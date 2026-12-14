@@ -851,6 +851,7 @@ function itemRow(it){
       <div class="isub" id="isub-${it.id}">${itemSub(it, a)}</div></div>
     <div class="amt"><input data-in="item-amt" data-id="${it.id}" inputmode="decimal" value="${it.amount || ''}" placeholder="0 kr.">${freqSelect('item-freq', it.id, it.freq)}</div>
     ${it.on && it.kind === 'fixed' && it.freq !== 'm' ? `<div style="grid-column:2" class="row small"><span class="muted">Betales første gang i</span><select data-ch="item-mstart" data-id="${it.id}" style="width:auto;padding:6px 28px 6px 10px;font-size:15px">${MONTHS.map((n, k) => `<option value="${k + 1}" ${(it.mStart || 1) === k + 1 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
+    ${it.on ? `<div style="grid-column:2" class="row small"><span class="muted">Betales</span><span class="seg" style="display:inline-flex;padding:2px"><button class="${it.kind === 'fixed' ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-kind" data-id="${it.id}" data-v="fixed">Automatisk</button><button class="${it.kind === 'var' ? 'on' : ''}" style="padding:5px 10px;font-size:13px;white-space:nowrap" data-act="item-kind" data-id="${it.id}" data-v="var">Med knap</button></span></div>` : ''}
     ${it.on && feat('bank') ? `<div style="grid-column:2" class="row small"><span class="muted">Betales fra</span>${bankSelect(it)}</div>` : ''}
     ${it.on && !it.custom && it.touched ? `<div style="grid-column:2"><button class="btn link tiny" style="padding:0;font-weight:500;color:var(--muted)" data-act="item-est" data-id="${it.id}">Ved ikke – brug et skøn</button></div>` : ''}
   </div>`;
@@ -2589,6 +2590,13 @@ const ACT = {
       <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="item-add-save" data-page="${page}">Tilføj</button></div>`);
     $('#niName').focus();
   },
+  'item-kind': el => { const it = itemById(el.dataset.id), k = el.dataset.v; if (!it || it.kind === k) return;
+    it.kind = k;
+    if (k === 'var'){ if (!ACC[it.acc] || ['regninger', 'buffer', 'droemme', 'invest', 'rejse', 'opsparing'].includes(it.acc)) it.acc = 'hverdag'; it.fav = true; }
+    else { it.fav = false; if ((it.freq || 'm') !== 'm' && !it.mStart) it.mStart = new Date().getMonth() + 1; }
+    if (it.bank && !resolveBank(it.bank)) delete it.bank;
+    reassignAccounts(); save(); rerenderKeep(); if (typeof refreshAvail === 'function') refreshAvail();
+    toast(k === 'var' ? `${esc(it.name)} er nu en knap. Du finder den på forsiden eller under "Andet".` : `${esc(it.name)} trækkes nu automatisk – du skal ikke trykke på noget.`); },
   'item-add-save': el => {
     const name = $('#niName').value.trim(); if (!name){ $('#niName').focus(); return; }
     const page = el.dataset.page;
