@@ -151,6 +151,7 @@ table.plan td.r{text-align:right;font-weight:700;white-space:nowrap;padding-left
 .jar .em{font-size:34px;width:52px;height:52px;border-radius:16px;background:var(--accent-soft);display:flex;align-items:center;justify-content:center;flex:none}
 .pill{display:inline-block;font-size:12.5px;padding:3px 9px;border-radius:20px;background:#EEE8DF;color:var(--muted)}
 .pill.ok{background:var(--accent-soft);color:var(--accent-d)}
+.pill.warn{background:#F6E3B4;color:#6A4E0C}
 .code{font:600 20px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-align:center;padding:14px;background:#F2EDE5;border-radius:12px;word-break:break-all;user-select:all;-webkit-user-select:all}
 /* sheet */
 .ov{position:fixed;inset:0;background:rgba(40,35,25,.32);z-index:40;opacity:0;transition:opacity .2s;pointer-events:none}
@@ -375,7 +376,7 @@ function defaultState(){
     items: TEMPLATE.map(x => ({...x, fav: FAVORITES.includes(x.id)})),
     maxStep: 0,
     dreams: [{id:'buffer', name:'Buffer', emoji:'🛟', target:15000, monthly:500, saved:0, isBuffer:true}],
-    entries: [], carry: {}, history: {}, lastPeriod: null, checklist: {}, balanced: 0,
+    entries: [], carry: {}, history: {}, lastPeriod: null, checklist: {}, bankAck: {}, bankCards: 1, balanced: 0,
     backup: {lastFile: 0, cloud: null},
     invest: {on: false, list: [{id: 'inv1', name: 'Aktiesparekonto', monthly: 500}]},
   };
@@ -402,6 +403,8 @@ function migrate(d){
   const have = new Set((s.items || []).map(i => i.id));
   TEMPLATE.forEach(t => { if (!have.has(t.id)) s.items.push({...t, on: false}); });
   s.items.forEach(i => { const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.cond = t.cond; if (i.mStart === undefined && t.mStart) i.mStart = t.mStart; } });
+  if (s.bankCards === undefined) s.bankCards = Object.keys(s.checklist || {}).length ? 'each' : 1;
+  if (!s.bankAck){ s.bankAck = {}; }
   const RENAME = {'Hudpleje og makeup': 'Hudpleje og plejeprodukter', 'Negle': 'Negle og skønhed', 'Briller eller linser': 'Briller og linser (køb selv)'};
   s.items.forEach(i => { if (RENAME[i.name]){ const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.name = t.name; i.ic = t.ic; i.info = t.info; } } });
   s.items.forEach(i => {
@@ -905,41 +908,99 @@ function bankPlan(){
 function transferDay(){
   return S.payday.mode === 'last' ? 'første hverdag efter lønningsdag (sidste hverdag i måneden)' : `dagen efter d. ${S.payday.day}. (første hverdag efter lønnen)`;
 }
-function checklist(){
+/* bankkonti: appens konti samlet efter hvor mange betalingskort man vil bruge */
+function bankAccounts(){
+  const mode = S.bankCards || 1, plan = bankPlan(), R = x => Math.round(x);
+  const fixedOf = id => activeItems().filter(i => i.kind === 'fixed' && accOf(i) === id).reduce((s, i) => s + monthly(i), 0);
+  if (mode === 'each') return plan.map(p => ({key: p.a.id, name: p.a.name, icon: p.a.icon, amount: R(p.amount), what: p.what, card: p.card, fixed: p.fixed}));
+  const out = [], by = {};
+  const put = (key, name, icon, card, what) => by[key] || (by[key] = out[out.push({key, name, icon, amount: 0, card, what, parts: [], fixed: []}) - 1]);
+  put('regninger', 'Regninger', '🧾', false, '');
+  put('forbrug', 'Forbrug', '💳', true, '');
+  if (mode === 2) put('tantfjas', 'Fornøjelser', '☕', true, '');
+  plan.forEach(p => {
+    const id = p.a.id;
+    if (['buffer', 'droemme', 'invest'].includes(id)){ out.push({key: id, name: p.a.name, icon: p.a.icon, amount: R(p.amount), what: p.what, card: false, fixed: []}); return; }
+    const fx = fixedOf(id), vr = p.amount - fx;
+    if (fx > 0.5){ const r = by.regninger; r.amount += fx; r.fixed.push(...p.fixed); if (!r.parts.includes(p.a.name)) r.parts.push(p.a.name); }
+    if (vr > 0.5){ const c = mode === 2 && id === 'tantfjas' ? by.tantfjas : by.forbrug; c.amount += vr; c.parts.push(p.a.name); }
+  });
+  by.regninger.what = 'Alle faste regninger' + (by.regninger.parts.length > 1 ? ` (også de faste dele af ${by.regninger.parts.filter(x => x !== 'Regninger').join(', ')})` : '');
+  by.forbrug.what = `Dit betalingskort og MobilePay. Dækker ${by.forbrug.parts.join(', ')} – appen holder styr på, hvad der er til hvad.`;
+  if (by.tantfjas) by.tantfjas.what = 'Kort nr. 2 – kun til fornøjelser. Når den er tom, er den tom.';
+  return out.filter(b => b.amount >= 1).map(b => ({...b, amount: R(b.amount)}));
+}
+function transferList(){
   const out = [];
-  bankPlan().forEach(p => {
-    if (p.a.id === 'invest'){ S.invest.list.forEach(x => { if (!(x.monthly > 0)) return; out.push({k: 'opret:inv:' + x.id, t: `Opret investeringskontoen <b>${esc(x.name || 'Investering')}</b> (f.eks. aktiesparekonto i banken eller hos en netbank)`}); out.push({k: 'overf:inv:' + x.id, t: `Sæt en fast overførsel op: <b>${kr(x.monthly)}</b> fra lønkontoen til ${esc(x.name || 'investeringskontoen')}`}); }); return; }
-    out.push({k: 'opret:' + p.a.id, t: `Opret kontoen <b>"${p.a.name}"</b>${p.card ? ' og bestil et kort til den' : ''}`});
-    out.push({k: 'overf:' + p.a.id, t: `Sæt en fast overførsel op: <b>${kr(p.amount)}</b> fra lønkontoen til ${p.a.name}`});
-    if (p.fixed.length) out.push({k: 'flyt:' + p.a.id, t: `Flyt betalingerne til ${p.a.name} (Betalingsservice/faste betalinger): ${p.fixed.map(f => esc(f.name)).join(', ')}`});
+  bankAccounts().forEach(b => {
+    if (b.key === 'invest') S.invest.list.forEach(x => { if (x.monthly > 0) out.push({k: 'inv:' + x.id, name: x.name || 'Investering', amount: Math.round(x.monthly)}); });
+    else out.push({k: b.key, name: b.name, amount: b.amount});
   });
   return out;
 }
-function bankHtml(){
-  const plan = bankPlan(), cl = checklist();
-  const done = cl.filter(c => S.checklist[c.k]).length;
+function transferChanges(){
+  const ack = S.bankAck || {}, now = transferList(), out = [];
+  now.forEach(t => { if (ack[t.k] !== undefined && Math.abs(ack[t.k] - t.amount) >= 1) out.push({...t, old: ack[t.k]}); });
+  const keys = new Set(now.map(t => t.k));
+  Object.keys(ack).forEach(k => { if (!keys.has(k)) out.push({k, name: ack['_n:' + k] || k, amount: 0, old: ack[k], gone: true}); });
+  const anyAck = Object.keys(ack).some(k => !k.startsWith('_n:'));
+  if (anyAck) now.forEach(t => { if (ack[t.k] === undefined) out.push({...t, old: 0, isNew: true}); });
+  return out.filter(c => !c.k.startsWith('_n:'));
+}
+function ackTransfers(){
+  const a = {}; transferList().forEach(t => { a[t.k] = t.amount; a['_n:' + t.k] = t.name; }); S.bankAck = a;
+  transferList().forEach(t => { S.checklist['overf:' + t.k] = true; });
+}
+function changesBanner(where){
+  const ch = transferChanges(); if (!ch.length) return '';
+  return `<div class="card amber small"><b>🏦 Ret dine faste overførsler i banken</b>
+    <p style="margin:6px 0 8px">Budgettet er ændret, så beløbene passer ikke længere:</p>
+    ${ch.map(c => `<div class="between" style="padding:3px 0"><span>${esc(c.name)}</span><span>${c.gone ? `<s>${kr(c.old)}</s> → stop overførslen` : c.isNew ? `ny: <b>${kr(c.amount)}</b>` : `<s>${kr(c.old)}</s> → <b>${kr(c.amount)}</b>`}</span></div>`).join('')}
+    <div class="row" style="gap:8px;margin-top:10px">${where !== 'bank' ? '<button class="btn ghost small" data-act="tab" data-tab="bank">Se planen</button>' : ''}<button class="btn small" data-act="ack-transfers">Jeg har rettet dem</button></div></div>`;
+}
+function checklist(){
+  const out = [], day = S.payday.mode === 'last' ? 'sidste hverdag i måneden' : `d. ${S.payday.day}.`;
+  bankAccounts().forEach(b => {
+    if (b.key === 'invest'){ S.invest.list.forEach(x => { if (!(x.monthly > 0)) return; out.push({k: 'opret:inv:' + x.id, t: `Opret investeringskontoen <b>${esc(x.name || 'Investering')}</b> (f.eks. aktiesparekonto i banken eller hos en netbank)`}); out.push({k: 'overf:inv:' + x.id, t: `Fast overførsel: <b>${kr(x.monthly)}</b> til ${esc(x.name || 'investeringskontoen')} hver måned`}); }); return; }
+    out.push({k: 'opret:' + b.key, t: `Opret kontoen <b>"${b.name}"</b>${b.card ? (S.bankCards === 'each' ? ' og bestil et kort til den' : ' og flyt dit betalingskort og MobilePay hertil') : ''}`});
+    out.push({k: 'overf:' + b.key, t: `Fast overførsel: <b>${kr(b.amount)}</b> fra lønkontoen til ${b.name} hver måned`});
+    if (b.fixed.length) out.push({k: 'flyt:' + b.key, t: `Flyt de faste betalinger til ${b.name} (Betalingsservice): ${b.fixed.map(f => esc(f.name)).join(', ')}`});
+  });
+  return out;
+}
+function bankHtml(where){
+  const acc = bankAccounts(), tl = transferList(), cl = checklist(), mode = S.bankCards || 1;
+  const done = cl.filter(c => S.checklist[c.k]).length, sum = tl.reduce((s, t) => s + t.amount, 0);
   const yearly = activeItems().filter(i => i.kind === 'fixed' && i.freq !== 'm' && accOf(i) === 'regninger');
+  const seg = (v, l) => `<button class="${mode === v ? 'on' : ''}" data-act="bank-cards" data-v="${v}">${l}</button>`;
   return `
+  ${changesBanner(where)}
+  <h2>1. Hvor mange betalingskort?</h2>
+  <div class="seg">${seg(1, '1 kort')}${seg(2, '2 kort')}${seg('each', 'Et til hver')}</div>
+  <p class="tiny muted" style="margin:6px 0 0">${mode === 1 ? 'Det mest almindelige. Ét kort til alt det daglige – appen deler pengene op for dig.' : mode === 2 ? 'Ét kort til det daglige og ét kun til fornøjelser. Så kan du ikke komme til at bruge madpengene på café.' : 'Hver konto får sit eget kort. Mest styr – men flere kort at holde styr på.'}</p>
+  <h2>2. Opret disse konti i banken</h2>
   <div class="card">
     <table class="plan">
-      <tr><td class="muted small">Lønkonto</td><td class="r muted small">Her lander lønnen</td></tr>
-      ${plan.map(p => `<tr><td><b>${p.a.icon} ${p.a.name}</b><div class="tiny muted">${esc(p.what)}${p.card ? ' · med kort' : ''}</div></td><td class="r">${kr(p.amount)}</td></tr>`).join('')}
+      <tr><td><b>🏠 Lønkonto</b><div class="tiny muted">Den konto, du har nu. Her lander lønnen – og herfra sendes pengene videre.</div></td><td class="r muted small">findes</td></tr>
+      ${acc.map(b => `<tr><td><b>${b.icon} ${esc(b.name)}</b>${b.card ? ' <span class="pill">💳 kort</span>' : ''}<div class="tiny muted">${esc(b.what)}</div></td><td class="r"></td></tr>`).join('')}
     </table>
   </div>
-  <div class="card soft small">
-    <p><b>Overfør hver måned:</b> ${transferDay()}. Så bliver pengene flyttet, før du kan nå at bruge dem.</p>
-    <p><b>Kort:</b> Brug kortet til Hverdag i supermarkedet. Fornøjelser kan få sit eget kort – eller du kan koble MobilePay til den konto.</p>
-    <p style="margin:0"><b>Drømme:</b> Én opsparingskonto i banken er nok. Appen holder styr på, hvor meget der hører til hver drøm.</p>
+  <h2>3. Faste overførsler hver måned</h2>
+  <div class="card">
+    <p class="small" style="margin:0 0 8px">Sæt dem op som <b>faste, automatiske overførsler</b> i netbanken – ${transferDay()}. Så flytter pengene sig selv, før du kan nå at bruge dem.</p>
+    <table class="plan">${tl.map(t => `<tr><td>Lønkonto → <b>${esc(t.name)}</b></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
+      <tr><td class="muted small">I alt hver måned</td><td class="r muted small">${kr(sum)}</td></tr></table>
+    ${totals().rest >= 1 ? `<p class="tiny muted" style="margin:8px 0 0">Resten, ca. ${kr(Math.round(totals().rest))}, bliver stående på lønkontoen som luft.</p>` : ''}
   </div>
-  ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på Regninger, så vær lidt forsigtig, indtil der står lidt ekstra. Kan du, så sæt et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
-  <h2>Tjekliste <span class="pill ${done === cl.length ? 'ok' : ''}">${done} af ${cl.length}</span></h2>
+  ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på Regninger, så sæt gerne et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
+  <h2>4. Tjekliste <span class="pill ${done === cl.length ? 'ok' : ''}">${done} af ${cl.length}</span></h2>
   <div class="card">${cl.map(c => `<div class="chk ${S.checklist[c.k] ? 'done' : ''}" data-act="chk" data-k="${c.k}"><div class="box">${S.checklist[c.k] ? '✓' : ''}</div><div class="t small">${c.t}</div></div>`).join('')}</div>
-  <p class="tiny muted">Du behøver ikke gøre det hele i dag. Appen husker, hvad du har krydset af.</p>`;
+  <p class="tiny muted">Du behøver ikke gøre det hele i dag. Appen husker, hvad du har krydset af – og siger til, hvis beløbene skal rettes, når du ændrer budgettet.</p>`;
 }
 function wBank(){
   return `<h1>Sæt det op i din bank</h1>
   <p class="lead">Her er din plan: hvilke konti du skal have, hvad de skal hedde, og hvor mange penge der skal over på hver.</p>
-  ${bankHtml()}`;
+  ${bankHtml('wizard')}`;
 }
 
 /* ======================= HOVEDSKÆRM ======================= */
@@ -1212,6 +1273,7 @@ function vHome(){
   const lp = postsFor(curPeriod().key, false).find(r => r.key === 'i:toej');
   return `
   <div class="between" style="margin-bottom:4px"><h1 style="font-size:25px;margin:0">Hej${S.name ? ' ' + esc(firstName(S.name)) : ''}</h1><span class="pill" style="white-space:nowrap">${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til løn</span></div>
+  ${changesBanner('home')}
   ${gap > 0 ? `<div class="card warm banner"><span class="grow small"><b>Dit budget går ikke op.</b> Du har planlagt ${kr(gap)} mere ud om måneden, end der kommer ind. Ret beløbene, så pengene slår til.</span><button class="btn small" data-act="edit-open">Ret</button></div>` : ''}
   <div class="hero">
     ${d.st.budget > 0 ? `<div class="lbl">Du kan bruge cirka</div><div class="big">${kr(Math.max(0, d.perDay))}</div><div class="msg">om dagen på fornøjelser · ${esc(shortMsg(d))}</div>`
@@ -1390,7 +1452,7 @@ function vMore(){
   return `
   <h1>Mere</h1>
   <div class="card">
-    <div class="li" data-act="tab" data-tab="bank"><div class="ic">🏦</div><div class="grow">Din plan for banken<div class="tiny muted">Konti, beløb og tjekliste</div></div>›</div>
+    <div class="li" data-act="tab" data-tab="bank"><div class="ic">🏦</div><div class="grow">Bank og overførsler${transferChanges().length ? ' <span class="pill warn">ret beløb</span>' : ''}<div class="tiny muted">Konti, faste overførsler og tjekliste · ${(() => { const cl = checklist(); return `${cl.filter(c => S.checklist[c.k]).length} af ${cl.length} klaret`; })()}</div></div>›</div>
     <div class="li" data-act="edit-open"><div class="ic">✏️</div><div class="grow">Ret budgettet<div class="tiny muted">Indtægter, poster, konti og drømme</div></div>›</div>
     <div class="li" data-act="recon-open"><div class="ic">🔎</div><div class="grow">Tjek med banken<div class="tiny muted">${S.lastRecon ? 'Senest ' + fmtDate(new Date(S.lastRecon)) : 'Sammenlign med saldoen i banken'}</div></div>›</div>
     <div class="li" data-act="tab" data-tab="paamind"><div class="ic">🔔</div><div class="grow">Daglig påmindelse<div class="tiny muted">Sådan sætter du den op på iPhone</div></div>›</div>
@@ -1405,7 +1467,7 @@ function vMore(){
   <p class="tiny muted center">Mit budget · testversion</p>`;
 }
 const back = () => `<button class="btn link" data-act="tab" data-tab="mere">‹ Mere</button>`;
-function vBankMain(){ return `${back()}<h1>Din plan for banken</h1><p class="lead">Konti, beløb og hvad der skal sættes op.</p>${bankHtml()}`; }
+function vBankMain(){ return `${back()}<h1>Bank og overførsler</h1><p class="lead">Hvilke konti du skal have, hvad der skal overføres hver måned, og din tjekliste.</p>${bankHtml('bank')}`; }
 function vAdjust(){
   const keys = Object.keys(S.history).sort();
   const k = keys[keys.length - 1];
@@ -2100,7 +2162,12 @@ const ACT = {
     else if (el.dataset.to === 'invest'){ const was = S.invest.on; S.invest.on = true; const x = S.invest.list[0]; x.monthly = (was ? (x.monthly || 0) : 0) + Math.floor(t.rest); }
     else { const it = itemById('smaating'); if (it){ it.on = true; it.amount = Math.round(monthly(it) + Math.floor(t.rest)); it.freq = 'm'; } }
     save(); rerenderKeep(); refreshAvail(); },
-  chk: el => { const k = el.dataset.k; S.checklist[k] = !S.checklist[k]; save(); rerenderKeep(); },
+  chk: el => { const k = el.dataset.k; S.checklist[k] = !S.checklist[k];
+    if (k.startsWith('overf:')){ const tk = k.slice(6), t = transferList().find(x => x.k === tk); S.bankAck = S.bankAck || {};
+      if (S.checklist[k] && t){ S.bankAck[tk] = t.amount; S.bankAck['_n:' + tk] = t.name; } else { delete S.bankAck[tk]; delete S.bankAck['_n:' + tk]; } }
+    save(); rerenderKeep(); },
+  'bank-cards': el => { const v = el.dataset.v; S.bankCards = v === 'each' ? 'each' : Number(v); save(); rerenderKeep(); },
+  'ack-transfers': () => { ackTransfers(); save(); rerenderKeep(); toast('Godt. Overførslerne passer nu til budgettet.'); },
   tab: el => { UI.tab = el.dataset.tab; render(); },
   spend: el => openSpend(el.dataset.id),
   'spend-save': el => saveSpend(el.dataset.id),
@@ -2135,7 +2202,7 @@ const ACT = {
   'file-save': fileSave,
   'file-load': fileLoad,
 };
-function actEditDone(){ UI.edit = false; UI.screen = 'main'; S.step = 0; save(); render(); toast('Budgettet er gemt. Tjek gerne planen for banken.'); }
+function actEditDone(){ UI.edit = false; UI.screen = 'main'; S.step = 0; save(); render(); toast(transferChanges().length ? 'Budgettet er gemt. Husk at rette dine faste overførsler i banken – se forsiden.' : 'Budgettet er gemt.'); }
 function askConfirm(msg, okLabel, fn){
   UI.confirmFn = fn;
   openSheet(`<p>${msg}</p><div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn warmb" data-act="confirm-ok">${okLabel}</button></div>`);
@@ -2189,6 +2256,7 @@ document.addEventListener('visibilitychange', () => {
 
 /* ---------- start ---------- */
 syncPersons();
+if (S.setupDone && !S._ackInit){ S.bankAck = S.bankAck || {}; try { transferList().forEach(t => { if (S.checklist['overf:' + t.k]){ S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; } }); } catch (e) {} S._ackInit = true; save(); }
 render();
 checkRollover();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
