@@ -315,7 +315,7 @@ const TEMPLATE = [
   T('bolig','varme','Varme og vand (a conto)',750,'m','regninger','fixed',true,'Kun hvis det ikke allerede er med i huslejen. Det afregnes én gang om året, så der kan komme en efterregning.', {cond:'notHus'}),
   T('bolig','el','El',350,'m','regninger','fixed',true,'Typisk betalt hver måned eller hvert kvartal.'),
   T('bolig','indbo','Indboforsikring',1400,'y','regninger','fixed',true,'Dækker dine ting ved tyveri, brand og vandskade. Næsten et must.'),
-  T('bolig','ulykke','Ulykkesforsikring',1200,'y','regninger','fixed',false,'Giver erstatning ved varigt mén efter en ulykke i fritiden.'),
+  T('andet','ulykke','Ulykkesforsikring',1200,'y','regninger','fixed',false,'Giver erstatning ved varigt mén efter en ulykke i fritiden.'),
   T('forbindelse','mobil','Mobilabonnement',150,'m','regninger','fixed',true,''),
   T('forbindelse','internet','Internet',250,'m','regninger','fixed',true,''),
   T('arbejde','fagforening','Fagforening',450,'m','regninger','fixed',true,'Hjælper med løn, kontrakt og problemer på arbejdet. Nogle steder kan a-kasse og fagforening fås samlet og billigere.'),
@@ -378,8 +378,10 @@ const INCOME_TEMPLATE = [
 ];
 
 const PAGES = {
-  regninger: {title:'Faste regninger', lead:'Det, der bliver trukket hver måned eller hvert år. Slå til og fra, ret beløbene, eller tilføj dine egne.',
-    groups:[['bolig','Bolig'],['forbindelse','Telefon og internet'],['arbejde','Arbejde og transport'],['abonnement','Abonnementer'],['andet','Andet']]},
+  bolig: {title:'Bolig', lead:'Det største beløb i de fleste budgetter. Få det hele med – også det, der kun kommer én gang om året. Pengene betales fra Budgetkontoen.',
+    groups:[['bolig','Bolig']]},
+  regninger: {title:'Faste regninger', lead:'Alt det andet, der bliver trukket hver måned eller hvert år. Slå til og fra, ret beløbene, eller tilføj dine egne.',
+    groups:[['forbindelse','Telefon og internet'],['arbejde','Arbejde og transport'],['abonnement','Abonnementer'],['andet','Andet']]},
   hverdag: {title:'Hverdag', lead:'Mad og det, du køber løbende. Hver post bliver til en knap på forsiden, så du hurtigt kan skrive, hvad du har brugt.',
     groups:[['hverdag','Hverdag'],['pleje','Personlig pleje'],['dyr','Kæledyr']]},
   tantfjas: {title:'Fornøjelser', lead:'Penge til hygge og små glæder. Det er sundt at have dem – så kan du bruge dem med god samvittighed.',
@@ -387,7 +389,7 @@ const PAGES = {
   bil: {title:'Bil', lead:'Det koster mere at have bil, end man tror. Få det hele med.', groups:[['bil','Bil']]},
   boern: {title:'Børn', lead:'Det, børnene koster. Beløbene er forslag – ret dem til jeres hverdag.', groups:[['boern','Børn']]},
 };
-const STEP_NAMES = {velkommen:'Velkommen', hurtig:'Hurtig start', tjek:'Tjek forslag', husstand:'Husstand', indtaegter:'Indtægter', konti:'Konti', regninger:'Regninger', hverdag:'Hverdag', tantfjas:'Fornøjelser', bil:'Bil', boern:'Børn', husket:'Har du husket?', droemme:'Drømme', overblik:'Overblik', bank:'Banken'};
+const STEP_NAMES = {velkommen:'Velkommen', hurtig:'Hurtig start', tjek:'Tjek forslag', husstand:'Husstand', indtaegter:'Indtægter', bolig:'Bolig', konti:'Konti', regninger:'Regninger', hverdag:'Hverdag', tantfjas:'Fornøjelser', bil:'Bil', boern:'Børn', husket:'Har du husket?', droemme:'Drømme', overblik:'Overblik', bank:'Banken'};
 
 /* ---------- state ---------- */
 function defaultState(){
@@ -428,7 +430,7 @@ function migrate(d){
   // nye skabelonposter i fremtidige versioner tilføjes uden at røre eksisterende
   const have = new Set((s.items || []).map(i => i.id));
   TEMPLATE.forEach(t => { if (!have.has(t.id)) s.items.push({...t, on: false}); });
-  s.items.forEach(i => { const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.cond = t.cond; if (i.mStart === undefined && t.mStart) i.mStart = t.mStart; if (!i.ic && t.ic) i.ic = t.ic; } });
+  s.items.forEach(i => { const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.cond = t.cond; if (i.mStart === undefined && t.mStart) i.mStart = t.mStart; if (!i.ic && t.ic) i.ic = t.ic; if (i.id === 'ulykke') i.g = t.g; } });
   if (!d.bankSplit){
     const bc = d.bankCards !== undefined ? d.bankCards : (Object.keys(d.checklist || {}).length ? 'each' : 1);
     s.bankSplit = {}; s.bankCard = {}; s.dreamSplit = false;
@@ -641,7 +643,7 @@ function rerenderKeep(){ UI.keepScroll = window.scrollY; render(); }
 /* ======================= GUIDE ======================= */
 function steps(){
   const h = S.household;
-  const s = ['velkommen','husstand','indtaegter','konti','regninger','hverdag','tantfjas'];
+  const s = ['velkommen','husstand','indtaegter','bolig','konti','regninger','hverdag','tantfjas'];
   if (h.car) s.push('bil');
   if (h.kids.length) s.push('boern');
   s.push('husket','droemme','overblik','bank');
@@ -681,7 +683,7 @@ function availHtml(){
   const t = totals();
   return `<span class="muted">Til rådighed hver måned</span><b class="${t.rest < 0 ? 'neg' : ''}">${t.rest < 0 ? '−' : ''}${kr(Math.abs(t.rest))}</b>`;
 }
-function refreshAvail(){ const el = $('#availLine'); if (el) el.innerHTML = availHtml(); }
+function refreshAvail(){ const el = $('#availLine'); if (el) el.innerHTML = availHtml(); const b = $('#boligSum'); if (b) b.innerHTML = boligCard(); }
 
 function wWelcome(){
   return `
@@ -897,6 +899,14 @@ function itemSub(it, a = ACC[accOf(it)]){
   const m = it.freq !== 'm' ? `≈ ${kr(monthly(it))}/md · ` : '';
   return `${!it.touched && !it.custom ? '<span style="color:var(--amber)">skøn</span> · ' : ''}${m}${isReserve(it) ? '🗓️ Lægges til side' : a.icon + ' ' + a.name}${it.kind === 'var' ? (it.fav ? ' · knap på forsiden' : ' · under "Andet"') : ''}`;
 }
+function boligSum(){
+  const t = totals(), m = Math.round(activeItems().filter(it => it.g === 'bolig').reduce((x, it) => x + monthly(it), 0));
+  return {m, pct: t.inc > 0 ? Math.round(m / t.inc * 100) : null};
+}
+function boligCard(){
+  const b = boligSum(); if (!b.m) return '';
+  return `<div class="card soft"><div class="between"><b>🏠 Bolig i alt</b><b>${kr(b.m)}/md</b></div>${b.pct !== null ? `<div class="tiny muted" style="margin-top:3px">${b.pct} % af din indtægt efter skat${b.pct > 40 ? ' – boligen fylder meget i budgettet. Det er ikke forkert, men så er der mindre luft til resten.' : ''}</div>` : ''}</div>`;
+}
 function wItems(page){
   const P = PAGES[page];
   const groups = P.groups.map(([g, title]) => {
@@ -904,7 +914,7 @@ function wItems(page){
     if (!list.length) return '';
     return `<h2>${title}</h2><div class="card">${list.map(itemRow).join('')}</div>`;
   }).join('');
-  return `<h1>${P.title}</h1><p class="lead">${P.lead}</p>${groups}
+  return `<h1>${P.title}</h1><p class="lead">${P.lead}</p>${page === 'bolig' ? `<div id="boligSum">${boligCard()}</div>` : ''}${groups}
     <button class="btn soft mt" data-act="item-add" data-page="${page}">+ Tilføj din egen post</button>`;
 }
 function wRemember(){
@@ -971,7 +981,7 @@ function dreamSub(d){
 const STEP_FOR_ACC = {regninger:'regninger', hverdag:'hverdag', pleje:'hverdag', tantfjas:'tantfjas', gaver:'tantfjas', bil:'bil', boern:'boern', buffer:'droemme', droemme:'droemme', rejse:'droemme', opsparing:'droemme', invest:'droemme'};
 function wOverview(){
   const t = totals();
-  const rows = ACCOUNTS.filter(a => t.per[a.id] > 0).map(a => `<tr class="go" data-act="goto-name" data-s="${STEP_FOR_ACC[a.id]}"><td>${a.icon} ${a.name}</td><td class="r">${kr(t.per[a.id])}</td></tr>`).join('');
+  const bs = boligSum(), rows = ACCOUNTS.filter(a => t.per[a.id] > 0).map(a => `<tr class="go" data-act="goto-name" data-s="${STEP_FOR_ACC[a.id]}"><td>${a.icon} ${a.name}</td><td class="r">${kr(t.per[a.id])}</td></tr>` + (a.id === 'regninger' && bs.m ? `<tr class="go" data-act="goto-name" data-s="bolig"><td class="small muted" style="padding-left:26px">heraf bolig${bs.pct !== null ? ` · ${bs.pct} % af ind` : ''}</td><td class="r small muted">${kr(bs.m)}</td></tr>` : '')).join('');
   const bigVar = activeItems().filter(it => it.kind === 'var').sort((a, b) => monthly(b) - monthly(a)).slice(0, 3);
   let msg;
   if (t.inc <= 0) msg = `<div class="card amber"><p style="margin:0">Du har ikke skrevet nogen indtægt endnu. Gå tilbage til <b>Indtægter</b> og skriv din løn efter skat.</p></div>`;
@@ -1905,6 +1915,7 @@ function vOverview(){
   <p class="tiny muted" style="margin-top:-2px">Øverst i hvert kort står hele kontoen. Under den står de poster, kontoen er delt op i. Tryk for at se, hvad pengene gik til.</p>
   ${feat('report') ? '<p class="center" style="margin:4px 0 0"><button class="btn link small" data-act="tab" data-tab="rapport">📊 Se månedsrapport ›</button></p>' : ''}
   <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="income-open">+ Penge ind</button>${feat('tools') ? '<button class="btn small soft" data-act="move-open">Flyt mellem konti</button>' : ''}${feat('recon') || feat('check') ? '<button class="btn small soft" data-act="recon-open">Afstem med banken</button>' : ''}</div>
+  ${boligSum().m ? `<div class="card" style="padding:12px 16px;cursor:pointer" data-act="edit-bolig"><div class="between"><b>🏠 Bolig</b><b>${kr(boligSum().m)}/md</b></div><div class="tiny muted" style="margin-top:3px">${boligSum().pct !== null ? boligSum().pct + ' % af indtægten · ' : ''}betales fra ${esc(envName('regninger'))} · tryk for at rette</div></div>` : ''}
   <h2>Drømme</h2>
   <div class="card" style="padding:6px 16px 10px">${dreams.map(dr => { const pct = dr.target ? Math.min(100, dr.saved / dr.target * 100) : 0;
     return `<div class="srow" data-act="tab" data-tab="droemme"><div class="between"><span>${dr.emoji} <b>${esc(dr.name || 'Drøm')}</b></span><span class="small muted">${dr.fixed ? kr(dr.saved) + ' sparet' : kr(dr.saved) + ' af ' + kr(dr.target)}</span></div><div class="bar thin"><i style="width:${pct}%"></i></div></div>`; }).join('')}</div>
@@ -2949,6 +2960,7 @@ const ACT = {
     toast(`${kr(v)} er sat ind som et foreløbigt skøn.`); },
   'item-est': el => { const it = itemById(el.dataset.id), t = TEMPLATE.find(x => x.id === it.id); if (t){ it.amount = t.amount; it.freq = t.freq; } it.touched = false; if (it.id === 'mad' || it.id === 'husholdning') applyHousehold(); save(); rerenderKeep(); refreshAvail(); },
   prev: () => { hideToast(); if (S.step > 0){ S.step--; save(); render(); } else if (UI.edit) actEditDone(); },
+  'edit-bolig': () => { UI.edit = true; UI.screen = 'wizard'; const k = steps().indexOf('bolig'); S.step = k >= 0 ? k : 0; render(); window.scrollTo(0, 0); },
   'goto-name': el => { const k = steps().indexOf(el.dataset.s); if (k >= 0){ S.step = k; save(); render(); } },
   'more-open': () => openSheet(moreSheet()),
   'year-acc': el => { UI.yearAcc = el.dataset.id; render(); },
@@ -2986,7 +2998,7 @@ const ACT = {
   info: el => openSheet(`<p>${el.dataset.t}</p><button class="btn soft" data-act="sheet-close">OK</button>`),
   'sheet-close': closeSheet,
   'item-add': el => {
-    const page = el.dataset.page; const def = page === 'regninger' ? 'regninger' : page;
+    const page = el.dataset.page; const def = page === 'regninger' || page === 'bolig' ? 'regninger' : page;
     const accs = ACCOUNTS.filter(a => accEnabled(a.id) && a.kind !== 'saving');
     openSheet(`<h3>Ny post</h3>
       <label class="f">Hvad hedder den?</label><input id="niName" placeholder="F.eks. Spotify">
