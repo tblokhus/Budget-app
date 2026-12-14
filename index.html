@@ -1256,13 +1256,12 @@ function bankHtml(where){
     ${anyCard ? `<p class="tiny muted" style="margin:8px 0 0">💡 Læg de ekstra kort i Apple Pay. Så vælger du bare det rigtige kort i Wallet, når du betaler.</p>` : ''}
   </div>
   <h2>2. Opret disse konti i banken</h2>
-  <p class="small" style="margin:-4px 0 4px"><button class="btn link small" style="padding:0" data-act="bal-open">✍️ Skriv, hvad der står på kontiene nu</button></p>
   <p class="small" style="margin:-4px 0 4px"><button class="btn link small" style="padding:0" data-act="ca-new">＋ Opret egen konto (f.eks. Ferie)</button></p>
   <p class="small" style="margin:-4px 0 8px"><button class="btn link small" style="padding:0" data-act="move-posts">↔ Vælg selv, hvilken konto der betaler hvad ›</button></p>
   <div class="card">
     <table class="plan">
       <tr><td><b>🏠 Lønkonto</b><div class="tiny muted">Den konto, du har nu. Her lander lønnen – og herfra sendes pengene videre.</div></td><td class="r muted small">findes</td></tr>
-      ${acc.map(b => `<tr><td data-act="bank-info" data-k="${b.key}" style="cursor:pointer"><b>${b.icon} ${esc(b.name)}</b> <span class="muted">›</span>${b.card ? ' <span class="pill">💳 kort</span>' : ''}<div class="tiny muted">${esc(b.what)}</div></td><td class="r">${b.key.startsWith('dream:') ? '' : `<button class="btn link tiny" style="padding:0" data-act="env-rename" data-k="${b.key}">✏️ ${b.custom ? 'Ret' : 'Omdøb'}</button>`}</td></tr>`).join('')}
+      ${acc.map(b => { const ev = (() => { try { const d = reconDefs().find(x => x.key === b.key); return d ? reconExpected(d) : null; } catch (e) { return null; } })(); return `<tr><td data-act="bank-info" data-k="${b.key}" style="cursor:pointer"><b>${b.icon} ${esc(b.name)}</b> <span class="muted">›</span>${ev !== null ? `<div class="tiny" style="color:var(--accent-d)">Står ca. ${kr(ev)}</div>` : ''}${b.card ? ' <span class="pill">💳 kort</span>' : ''}<div class="tiny muted">${esc(b.what)}</div></td><td class="r">${b.key.startsWith('dream:') ? '' : `<button class="btn link tiny" style="padding:0" data-act="env-rename" data-k="${b.key}">✏️ ${b.custom ? 'Ret' : 'Omdøb'}</button>`}</td></tr>`; }).join('')}
     </table>
   </div>
   <h2>3. Faste overførsler hver måned</h2>
@@ -1271,6 +1270,7 @@ function bankHtml(where){
     <p class="small" style="margin:0 0 8px">Sæt dem op som <b>faste, automatiske overførsler</b> i netbanken – ${transferDay()}. Så flytter pengene sig selv, før du kan nå at bruge dem.</p>
     <table class="plan">${tl.map(t => `<tr class="go" data-act="bank-info" data-k="${t.k}"><td>Lønkonto → <b>${esc(t.name)}</b></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
       <tr><td class="muted small">I alt hver måned</td><td class="r muted small">${kr(sum)}</td></tr></table>
+    <button class="btn soft small" style="margin-top:10px" data-act="bal-open">✍️ Skriv saldo på kontiene</button>
     ${totals().rest >= 1 ? `<p class="tiny muted" style="margin:8px 0 0">Resten, ca. ${kr(Math.round(totals().rest))}, bliver stående på lønkontoen som luft.</p>` : ''}
   </div>
   ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på budgetkontoen, så sæt gerne et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
@@ -1281,6 +1281,7 @@ function bankHtml(where){
 function wBank(){
   return `<h1>Sæt det op i din bank</h1>
   <p class="lead">Her er din plan: hvilke konti du skal have, hvad de skal hedde, og hvor mange penge der skal over på hver.</p>
+  ${UI.edit ? '<button class="btn block" data-act="bal-open">✍️ Skriv, hvad der står på kontiene nu</button>' : ''}
   ${bankHtml('wizard')}`;
 }
 
@@ -1835,7 +1836,9 @@ function vMore(){
   <p class="tiny muted center">Mit budget · testversion</p>`;
 }
 const back = () => `<button class="btn link" data-act="tab" data-tab="mere">‹ Mere</button>`;
-function vBankMain(){ return `${back()}<h1>Bank og overførsler</h1><p class="lead">Hvilke konti du skal have, hvad der skal overføres hver måned, og din tjekliste.</p>${bankHtml('bank')}`; }
+function vBankMain(){ return `${back()}<h1>Bank og overførsler</h1><p class="lead">Hvilke konti du skal have, hvad der skal overføres hver måned, og din tjekliste.</p>
+  <button class="btn block" data-act="bal-open">✍️ Skriv, hvad der står på kontiene nu</button>
+  ${bankHtml('bank')}`; }
 function vAdjust(){
   const keys = Object.keys(S.history).sort();
   const k = keys[keys.length - 1];
