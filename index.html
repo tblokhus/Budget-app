@@ -389,7 +389,7 @@ function defaultState(){
     dreams: [{id:'buffer', name:'Buffer', emoji:'🛟', target:15000, monthly:500, saved:0, isBuffer:true},
       {id:'rejse', pot:'rejse', name:'Rejse', emoji:'✈️', monthly:500, saved:0, target:0, on:true},
       {id:'opsparing', pot:'opsparing', name:'Opsparing', emoji:'💰', monthly:300, saved:0, target:0, on:true}],
-    entries: [], carry: {}, history: {}, lastPeriod: null, checklist: {}, bankAck: {}, bankSplit: {boern: true, bil: true, rejse: true, droemme: true}, bankCard: {}, dreamSplit: false, envNames: {}, balanced: 0,
+    entries: [], carry: {}, history: {}, lastPeriod: null, checklist: {}, features: {level: 1, on: {}}, snooze: {}, bankAck: {}, bankSplit: {boern: true, bil: true, rejse: true, droemme: true}, bankCard: {}, dreamSplit: false, envNames: {}, balanced: 0,
     backup: {lastFile: 0, cloud: null},
     invest: {on: false, list: [{id: 'inv1', name: 'Aktiesparekonto', monthly: 500}]},
   };
@@ -428,6 +428,8 @@ function migrate(d){
   if (!s.envNames) s.envNames = {};
   if (d.setupDone && !d._env2){ s.bankSplit = {...s.bankSplit}; if (s.bankSplit.droemme === undefined) s.bankSplit.droemme = true; s.news = {...(d.news || {}), bank: false, env: true}; }
   s._env2 = true;
+  if (!d.features) s.features = {level: d.setupDone ? 3 : 1, on: {}};
+  if (!s.snooze) s.snooze = {};
   if (!s.bankAck){ s.bankAck = {}; }
   const RENAME = {'Hudpleje og makeup': 'Hudpleje og plejeprodukter', 'Negle': 'Negle og skønhed', 'Briller eller linser': 'Briller og linser (køb selv)'};
   s.items.forEach(i => { if (RENAME[i.name]){ const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.name = t.name; i.ic = t.ic; i.info = t.info; } } });
@@ -485,6 +487,18 @@ function condOk(c){
   if (c.startsWith('kid:')) return h.kids.some(k => k.id === c.slice(4));
   return true;
 }
+/* ---------- funktionsniveauer: appen vokser med brugeren ---------- */
+const LEVELS = {1: {name: 'Start', ic: '🌱', sub: 'Det vigtigste – dagsbeløb og knapper'}, 2: {name: 'Mere overblik', ic: '🌿', sub: 'Poster, månedsrapport og ugens tjek'}, 3: {name: 'Fuld kontrol', ic: '🌳', sub: 'Konvolutter, overførsler og alle værktøjer'}};
+const FEATURES = [
+  {k: 'posts', lvl: 2, ic: '🔵', name: 'Dine poster', desc: 'Se hver post for sig med en ring – Dagligvarer, Personlig pleje, børnene …'},
+  {k: 'report', lvl: 2, ic: '📊', name: 'Månedsrapport', desc: 'Statistik og ros for hver måned – også bagud'},
+  {k: 'check', lvl: 2, ic: '🔎', name: 'Ugens tjek', desc: 'Skriv saldoen fra banken én gang om ugen. Så fanger du glemte køb.'},
+  {k: 'bank', lvl: 3, ic: '🏦', name: 'Konvolutter og faste overførsler', desc: 'Plan for konti og kort i banken – og besked, når overførslerne skal rettes'},
+  {k: 'recon', lvl: 3, ic: '🧾', name: 'Fuld afstemning', desc: 'Afstem alle konti, med påmindelser i kalenderen'},
+  {k: 'tools', lvl: 3, ic: '🧰', name: 'Ekstra værktøjer', desc: 'Årsoverblik, Justér efter virkeligheden, Flyt mellem konti og Kontanter'},
+  {k: 'invest', lvl: 3, ic: '📈', name: 'Investering', desc: 'Fast beløb til f.eks. en aktiesparekonto'}
+];
+function feat(k){ const f = S.features || {}, o = (f.on || {})[k]; if (o !== undefined) return o; const F = FEATURES.find(x => x.k === k); return !F || (f.level || 1) >= F.lvl; }
 const accEnabled = id => ACC[id] && (ACC[id].core || S.enabled[id]);
 const accOf = it => accEnabled(it.acc) ? it.acc : (ACC[it.acc]?.fallback || 'regninger');
 const activeItems = () => S.items.filter(i => i.on && condOk(i.cond));
@@ -586,8 +600,9 @@ function steps(){
   if (h.car) s.push('bil');
   if (h.kids.length) s.push('boern');
   s.push('husket','droemme','overblik','bank');
-  if (S.quick && !UI.edit) return ['velkommen','hurtig','tjek','droemme','overblik','bank'];
-  return UI.edit ? s.filter(x => x !== 'velkommen') : s;
+  const nb = x => x !== 'bank' || feat('bank');
+  if (S.quick && !UI.edit) return ['velkommen','hurtig','tjek','droemme','overblik','bank'].filter(nb);
+  return (UI.edit ? s.filter(x => x !== 'velkommen') : s).filter(nb);
 }
 function curStep(){
   const st = steps();
@@ -803,7 +818,7 @@ function wAccounts(){
   const opt = ACCOUNTS.filter(a => !a.core && !a.invest);
   return `
   <h1>Dine konti</h1>
-  <p class="lead">I appen deler vi pengene op i konti, så du altid kan se, hvad de er til – og ikke kommer til at bruge regningspengene på noget sjovt. I banken behøver du ikke en konto til hver: til sidst vælger du, hvor mange kort og konti du vil have.</p>
+  <p class="lead">I appen deler vi pengene op i konti, så du altid kan se, hvad de er til – og ikke kommer til at bruge regningspengene på noget sjovt. I banken behøver du ikke en konto til hver: ${feat('bank') ? 'til sidst' : 'når du er klar'} vælger du, hvor mange kort og konti du vil have.</p>
   <div class="card">
     ${ACCOUNTS.filter(a => a.core).map(a => `
       <div class="item"><div style="font-size:24px">${a.icon}</div>
@@ -874,7 +889,7 @@ function wDreams(){
     ${d.on ? `<div class="row"><div class="grow"><label class="f">Pr. måned</label><input data-in="dream" data-id="${d.id}" data-f="monthly" inputmode="decimal" value="${d.monthly || ''}"></div>
     <div class="grow"><label class="f">Sparet op nu</label><input data-in="dream" data-id="${d.id}" data-f="saved" inputmode="decimal" value="${d.saved || ''}" placeholder="0 kr."></div></div>` : ''}
   </div>`; }).join('')}
-  <h2>📈 Fast investering</h2>
+  ${feat('invest') || S.invest.on ? `<h2>📈 Fast investering</h2>
   <div class="card">
     <div class="item ${S.invest.on ? '' : 'off'}" style="grid-template-columns:auto 1fr">
       <label class="tog"><input type="checkbox" data-ch="invest-on" ${S.invest.on ? 'checked' : ''}><span></span></label>
@@ -882,7 +897,7 @@ function wDreams(){
     </div>
     ${S.invest.on ? S.invest.list.map(x => `<div class="row" style="margin-top:8px"><input class="grow" data-in="inv" data-id="${x.id}" data-f="name" value="${esc(x.name)}" placeholder="Navn, f.eks. Nordnet Conrad"><input style="width:110px" data-in="inv" data-id="${x.id}" data-f="monthly" inputmode="decimal" value="${x.monthly || ''}" placeholder="kr./md">${S.invest.list.length > 1 ? `<button class="q" data-act="inv-del" data-id="${x.id}" aria-label="Fjern">×</button>` : ''}</div>`).join('') + `<button class="btn link small" data-act="inv-add">+ Tilføj investering</button>` : ''}
     <p class="tiny muted" style="margin:8px 0 0">Tip: Byg bufferen op først, så du ikke skal sælge aktier, når en uventet regning kommer.</p>
-  </div>
+  </div>` : ''}
   ${S.dreams.filter(d => d.fixed).map(d => `<h2>${d.emoji} ${esc(d.name)}</h2>
   <div class="card"><p class="small">Huse koster penge at holde: tag, maling, hvidevarer, et nyt badeværelse en dag. Læg et fast beløb til side hver måned.</p>
     <div class="row"><div class="grow"><label class="f">Pr. måned</label><input data-in="dream" data-id="${d.id}" data-f="monthly" inputmode="decimal" value="${d.monthly || ''}"></div>
@@ -1095,9 +1110,9 @@ function wBank(){
 
 /* ======================= HOVEDSKÆRM ======================= */
 function viewMain(){
-  const v = ({hjem: vHome, overblik: vOverview, konto: vAccount, droemme: vDreams, historik: vHistory, mere: vMore, bank: vBankMain, juster: vAdjust, backup: vBackup, paamind: vReminder, aar: vYear, post: vPost, rapport: vReport, afstem: vRecon})[UI.tab] || vHome;
+  const v = ({hjem: vHome, overblik: vOverview, konto: vAccount, droemme: vDreams, historik: vHistory, mere: vMore, bank: vBankMain, juster: vAdjust, backup: vBackup, paamind: vReminder, aar: vYear, post: vPost, rapport: vReport, afstem: vRecon, funk: vFeatures})[UI.tab] || vHome;
   const tabs = [['hjem','🏡','Hjem'],['overblik','📊','Overblik'],['mere','⚙️','Mere']];
-  const mainTab = ['bank','juster','backup','paamind','aar','rapport','afstem'].includes(UI.tab) ? 'mere' : ['droemme','historik','konto'].includes(UI.tab) ? 'overblik' : UI.tab === 'post' ? (UI.postBack === 'rapport' ? 'mere' : UI.postBack || 'hjem') : UI.tab;
+  const mainTab = ['bank','juster','backup','paamind','aar','rapport','afstem','funk'].includes(UI.tab) ? 'mere' : ['droemme','historik','konto'].includes(UI.tab) ? 'overblik' : UI.tab === 'post' ? (UI.postBack === 'rapport' ? 'mere' : UI.postBack || 'hjem') : UI.tab;
   return `<div class="wrap">${v()}</div>
   <nav class="tabs"><div class="in">${tabs.map(([k, i, l]) => `<button class="${mainTab === k ? 'on' : ''}" data-act="tab" data-tab="${k}"><span class="ti">${i}</span>${l}</button>`).join('')}</div></nav>`;
 }
@@ -1336,12 +1351,25 @@ function postCard(r){
   }
   return `<button class="pcard" data-act="post-open" data-k="${r.key}">${ring(frac, color, r.ic)}<div style="min-width:0"><div class="nm">${esc(r.short || r.name.replace(' og andet', ''))}</div><div class="lf ${w ? 'w' : ''}">${lf}</div></div></button>`;
 }
+function nextNudge(){
+  if (!S.setupDone) return null;
+  const now = Date.now(), days = (now - (S.created || now)) / DAY, n = S.entries.filter(e => e.type === 'expense').length, sn = S.snooze || {};
+  const L = [
+    ['posts', !feat('posts') && n >= 5, '🔵', 'Du er godt i gang!', `Du har registreret ${n} køb. Vil du se, hvad pengene går til – post for post?`, 'Vis mig posterne'],
+    ['check', !feat('check') && days >= 7 && n >= 5, '🔎', 'En uge med styr på det 🌿', 'Vil du prøve ugens tjek? Du skriver bare, hvad der står i banken, så fanger appen glemte køb. Det tager 10 sekunder.', 'Prøv ugens tjek'],
+    ['report', !feat('report') && Object.keys(S.history || {}).length >= 1, '📊', 'Din første måned er gået', 'Vil du kunne se månedsrapporten igen – med statistik og ros?', 'Slå det til'],
+    ['bank', !feat('bank') && days >= 14, '🏦', 'Klar til at sætte banken op?', 'Med faste overførsler og et par konvolutter passer pengene næsten sig selv. Appen viser dig præcis hvordan.', 'Vis mig planen'],
+    ['full', ((S.features || {}).level || 1) < 3 && days >= 60 && (!feat('tools') || !feat('recon')), '🌳', 'Du har styr på det', 'Vil du have alle værktøjerne – årsoverblik, justering efter virkeligheden og fuld afstemning?', 'Ja, fuld kontrol']
+  ];
+  const f = L.find(x => x[1] && !(sn['n:' + x[0]] > now));
+  return f ? {k: f[0], ic: f[2], t: f[3], txt: f[4], btn: f[5]} : null;
+}
 function vHome(){
   const d = dailyInfo();
   const allVar = activeItems().filter(it => it.kind === 'var');
   const tiles = homeGroups().map(g => tile('group-open', `data-g="${g.key}"`, g.ic, g.name, g.sub || ''));
   allVar.filter(it => it.fav && !inGroup(it)).forEach(it => tiles.push(tile('spend', `data-id="${it.id}"`, it.ic || ACC[accOf(it)].icon, itemTitle(it), '')));
-  tiles.push(tile('cash-open', '', '💵', 'Kontanter', ''));
+  if (feat('tools')) tiles.push(tile('cash-open', '', '💵', 'Kontanter', ''));
   tiles.push(`<button class="qbtn more" data-act="more-open">＋ Andet …</button>`);
   const dream = realDreams().find(x => x.saved < x.target) || buffer();
   const nearEnd = d.dl <= 4 && d.left > 50 && dream;
@@ -1361,36 +1389,45 @@ function vHome(){
       <div class="top" style="margin-top:5px"><span class="sub" style="margin:0">${budget > 0 ? `${krs(spent)} af ${kr(budget)}` : `${kr(spent)} brugt · sidste måneds overforbrug er trukket fra`}</span><span class="st ${cls}">${txt}</span></div></button>`; };
   const accMini = id => { const st = accStatus(id); return mini('acc-open', `data-id="${id}"`, ACC[id].icon, ACC[id].name, st.spent, st.budget); };
   const lp = postsFor(curPeriod().key, false).find(r => r.key === 'i:toej');
+  const gapSn = (S.snooze || {}).gap > Date.now();
+  const nudge = nextNudge();
+  const C = [
+    ['changes', feat('bank') && transferChanges().length, () => changesBanner('home')],
+    ['buffer', !!bufferState(), () => `${(() => { const bs = bufferState(); if (!bs) return ''; const fast = Math.ceil(bs.miss / 3 / 100) * 100;
+    return `<div class="card amber small"><b>🛟 Bufferen er blevet brugt</b><p style="margin:6px 0 10px">Den mangler ${kr(bs.miss)} ${bs.months ? `Med ${kr(bs.m)} om måneden er den fyldt igen om ca. ${bs.months} ${bs.months === 1 ? 'måned' : 'måneder'}.` : ''} Indtil da går overskud til bufferen før opsparingen.</p>
+    <div class="row" style="gap:8px">${fast > bs.m ? `<button class="btn small" data-act="buf-refill">Fyld op på 3 mdr.</button>` : ''}<button class="btn ghost small" data-act="buf-ok">OK</button></div></div>`; })()}`],
+    ['gap', gap > 0 && !gapSn, () => `<div class="card warm small"><b>Lad os få budgettet til at gå op 💪</b><p style="margin:6px 0 10px">Der mangler ${kr(gap)} om måneden. Ofte kan et par af de største poster skrues lidt ned – så er du i mål.</p><div class="row" style="gap:8px"><button class="btn small" data-act="edit-open">Vis mig hvor</button><button class="btn ghost small" data-act="snooze" data-k="gap" data-d="3">Senere</button></div></div>`],
+    ['check', (feat('check') || feat('recon')) && rDue.length && (feat('recon') || rDue.some(b => b.type === 'spend')), () => `${(() => { if (!rDue.length) return ''; const sp = rDue.filter(b => b.type === 'spend').slice(0, 2), rest = rDue.filter(b => !sp.includes(b));
+    if (!sp.length) return banner(`Tid til at afstemme ${rest.map(b => esc(b.name)).join(' og ')} med banken.`, `<button class="btn small" data-act="recon-open">Afstem</button>`);
+    return `<div class="card soft" style="margin-top:12px"><div class="small"><b>🔎 Ugens tjek:</b> Hvad står der på ${sp.map(b => esc(b.name)).join(' og ')} i banken lige nu?</div>
+      ${sp.map(b => `<div class="row" style="gap:8px;margin-top:8px">${sp.length > 1 ? `<span class="small" style="min-width:86px">${b.icon} ${esc(b.name)}</span>` : ''}<input data-qrecon="${b.key}" inputmode="decimal" placeholder="Saldo i banken" style="flex:1;min-width:0"></div>`).join('')}
+      <div class="row" style="gap:8px;margin-top:8px;justify-content:space-between"><span class="tiny muted">${rest.length ? `Også ${rest.map(b => esc(b.name)).join(', ')} · <button class="btn link tiny" style="padding:0" data-act="recon-open">alle konti</button>` : 'Tager 10 sekunder.'}</span><button class="btn small" data-act="recon-quick">Tjek</button></div></div>`; })()}`, 'below'],
+    ['news', feat('bank') && S.news && S.news.env, () => `<div class="card soft"><div class="small"><b>✨ Nyt: Konvolutter i banken</b></div>
+    <p class="small" style="margin:6px 0 10px">Ét kort til det daglige – og egne konti til børn, bil, rejse, opsparing og drømme. Så kan du altid se, hvad der står til hvad. Der er også kommet Rejse og Opsparing som nye puljer ved siden af bufferen.</p>
+    <div class="row" style="gap:8px"><button class="btn small" data-act="news-bank" data-go="1">Se forslaget</button><button class="btn ghost small" data-act="news-bank">Ikke nu</button></div></div>`],
+    ['nudge', !!nudge, () => `<div class="card soft"><div class="small"><b>${nudge.ic} ${nudge.t}</b></div><p class="small" style="margin:6px 0 10px">${nudge.txt}</p><div class="row" style="gap:8px"><button class="btn small" data-act="nudge-yes" data-k="${nudge.k}">${nudge.btn}</button><button class="btn ghost small" data-act="snooze" data-k="n:${nudge.k}" data-d="7">Senere</button></div></div>`],
+    ['near', !!nearEnd, () => banner(`${kr(d.left)} tilbage på fornøjelser. Til ${dream.emoji} ${esc(dream.name)}?`, `<button class="btn small" data-act="to-dream" data-id="${dream.id}" data-amt="${Math.floor(d.left)}" data-from="tantfjas">Flyt</button>`), 'below'],
+    ['backup', backupDue, () => banner('Tag en backup af dine tal, så de er sikre.', `<button class="btn small" data-act="tab" data-tab="backup">Backup</button>`), 'below']
+  ];
+  const pick = C.find(x => x[1]);
+  const slot = pick ? {pos: pick[3] || 'top', html: pick[2]()} : {pos: '', html: ''};
   return `
   <div class="between" style="margin-bottom:4px"><h1 style="font-size:25px;margin:0">Hej${S.name ? ' ' + esc(firstName(S.name)) : ''}</h1><span class="pill" style="white-space:nowrap">${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til løn</span></div>
-  ${S.news && S.news.env ? `<div class="card soft"><div class="small"><b>✨ Nyt: Konvolutter i banken</b></div>
-    <p class="small" style="margin:6px 0 10px">Ét kort til det daglige – og egne konti til børn, bil, rejse, opsparing og drømme. Så kan du altid se, hvad der står til hvad. Der er også kommet Rejse og Opsparing som nye puljer ved siden af bufferen.</p>
-    <div class="row" style="gap:8px"><button class="btn small" data-act="news-bank" data-go="1">Se forslaget</button><button class="btn ghost small" data-act="news-bank">Ikke nu</button></div></div>` : ''}
-  ${(() => { const bs = bufferState(); if (!bs) return ''; const fast = Math.ceil(bs.miss / 3 / 100) * 100;
-    return `<div class="card amber small"><b>🛟 Bufferen er blevet brugt</b><p style="margin:6px 0 10px">Den mangler ${kr(bs.miss)} ${bs.months ? `Med ${kr(bs.m)} om måneden er den fyldt igen om ca. ${bs.months} ${bs.months === 1 ? 'måned' : 'måneder'}.` : ''} Indtil da går overskud til bufferen før opsparingen.</p>
-    <div class="row" style="gap:8px">${fast > bs.m ? `<button class="btn small" data-act="buf-refill">Fyld op på 3 mdr.</button>` : ''}<button class="btn ghost small" data-act="buf-ok">OK</button></div></div>`; })()}
-  ${changesBanner('home')}
-  ${gap > 0 ? `<div class="card warm banner"><span class="grow small"><b>Dit budget går ikke op.</b> Du har planlagt ${kr(gap)} mere ud om måneden, end der kommer ind. Ret beløbene, så pengene slår til.</span><button class="btn small" data-act="edit-open">Ret</button></div>` : ''}
+  ${slot.pos === 'top' ? slot.html : ''}
   <div class="hero">
     ${d.st.budget > 0 ? `<div class="lbl">Du kan bruge cirka</div><div class="big">${kr(Math.max(0, d.perDay))}</div><div class="msg">om dagen på fornøjelser · ${esc(shortMsg(d))}</div>`
       : `<div class="lbl">Hverdag</div><div class="big">${kr(accStatus('hverdag').left)}</div><div class="msg">tilbage til løn</div>`}
-    ${(() => { const fb = reconDefs().find(b => b.key === 'forbrug'); if (!fb || fb.varIds.length < 2) return ''; const v = reconExpected(fb);
+    ${(() => { if (!feat('bank') && !feat('check')) return ''; const fb = reconDefs().find(b => b.key === 'forbrug'); if (!fb || fb.varIds.length < 2) return ''; const v = reconExpected(fb);
       return `<button data-act="recon-open" style="all:unset;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;padding:9px 12px;border-radius:14px;background:rgba(255,255,255,.18);width:100%;box-sizing:border-box"><span style="font-size:13.5px">💳 Forbrug-kontoen burde vise</span><b style="font-size:16px;white-space:nowrap">${v < 0 ? '−' : ''}${kr(Math.abs(v))}</b></button>`; })()}
     <div class="mini">${accMini('hverdag')}${accMini('tantfjas')}${lp ? mini('post-open', 'data-k="i:toej"', lp.ic, 'Lommepenge', lp.spent, lp.budget) : ''}</div>
   </div>
   <p class="tiny muted" style="margin:6px 2px 0">Den lille streg viser, hvor langt du er i måneden. Er bjælken kortere, ligger du godt. <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="overblik">Alle konti ›</button></p>
-  ${(() => { if (!rDue.length) return ''; const sp = rDue.filter(b => b.type === 'spend').slice(0, 2), rest = rDue.filter(b => !sp.includes(b));
-    if (!sp.length) return banner(`Tid til at afstemme ${rest.map(b => esc(b.name)).join(' og ')} med banken.`, `<button class="btn small" data-act="recon-open">Afstem</button>`);
-    return `<div class="card soft" style="margin-top:12px"><div class="small"><b>🔎 Ugens tjek:</b> Hvad står der på ${sp.map(b => esc(b.name)).join(' og ')} i banken lige nu?</div>
-      ${sp.map(b => `<div class="row" style="gap:8px;margin-top:8px">${sp.length > 1 ? `<span class="small" style="min-width:86px">${b.icon} ${esc(b.name)}</span>` : ''}<input data-qrecon="${b.key}" inputmode="decimal" placeholder="Saldo i banken" style="flex:1;min-width:0"></div>`).join('')}
-      <div class="row" style="gap:8px;margin-top:8px;justify-content:space-between"><span class="tiny muted">${rest.length ? `Også ${rest.map(b => esc(b.name)).join(', ')} · <button class="btn link tiny" style="padding:0" data-act="recon-open">alle konti</button>` : 'Tager 10 sekunder.'}</span><button class="btn small" data-act="recon-quick">Tjek</button></div></div>`; })()}
+  ${slot.pos === 'below' ? slot.html : ''}
   <h2 style="margin-top:16px">Hvad har du brugt?</h2>
   <div class="qgrid">${tiles.join('')}</div>
   ${(() => { const rows = postsFor(curPeriod().key, false).filter(r => (r.budget > 0 || r.spent > 0) && r.key !== 'i:toej'); UI.postPk = null; UI.postBack = 'hjem';
-    return rows.length ? `<h2 style="margin-top:20px">Dine poster</h2><div class="pgrid">${rows.map(postCard).join('')}</div>` : ''; })()}
-  ${nearEnd ? banner(`${kr(d.left)} tilbage på fornøjelser. Til ${dream.emoji} ${esc(dream.name)}?`, `<button class="btn small" data-act="to-dream" data-id="${dream.id}" data-amt="${Math.floor(d.left)}" data-from="tantfjas">Flyt</button>`) : ''}
-
-  ${backupDue ? banner('Tag en backup af dine tal.', `<button class="btn small" data-act="tab" data-tab="backup">Backup</button>`) : ''}`;
+    return rows.length && feat('posts') ? `<h2 style="margin-top:20px">Dine poster</h2><div class="pgrid">${rows.map(postCard).join('')}</div>` : ''; })()}
+`;
 }
 /* konvolutter: hvad der (cirka) står på hver bankkonto lige nu */
 function envelopes(){
@@ -1420,14 +1457,14 @@ function vOverview(){
   <h1>Overblik</h1>
   ${gapBanner()}${estBanner()}
   <p class="hello" style="margin-bottom:10px">${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage til løn</p>
-  ${envelopesHtml()}
+  ${feat('bank') ? envelopesHtml() : ''}
   ${(() => { const rows = postsFor(p.key, false); UI.postPk = null; UI.postBack = 'overblik';
     return accs.map(a => { const s = accStatus(a.id); const sub = rows.filter(r => r.acc === a.id);
-      const show = a.id === 'tantfjas' ? [] : sub.filter(r => r.budget > 0 || r.spent > 0);
+      const show = a.id === 'tantfjas' || !feat('posts') ? [] : sub.filter(r => r.budget > 0 || r.spent > 0);
       return `<div class="card" style="padding:6px 16px 10px">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`)}${show.length > 1 || (show.length === 1 && show[0].budget < s.budget - 1) ? show.map(r => postRow(r, {sub: true})).join('') : ''}</div>`; }).join(''); })()}
   <p class="tiny muted" style="margin-top:-2px">Øverst i hvert kort står hele kontoen. Under den står de poster, kontoen er delt op i. Tryk for at se, hvad pengene gik til.</p>
-  <p class="center" style="margin:4px 0 0"><button class="btn link small" data-act="tab" data-tab="rapport">📊 Se månedsrapport ›</button></p>
-  <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="income-open">+ Penge ind</button><button class="btn small soft" data-act="move-open">Flyt mellem konti</button><button class="btn small soft" data-act="recon-open">Afstem med banken</button></div>
+  ${feat('report') ? '<p class="center" style="margin:4px 0 0"><button class="btn link small" data-act="tab" data-tab="rapport">📊 Se månedsrapport ›</button></p>' : ''}
+  <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="income-open">+ Penge ind</button>${feat('tools') ? '<button class="btn small soft" data-act="move-open">Flyt mellem konti</button>' : ''}${feat('recon') || feat('check') ? '<button class="btn small soft" data-act="recon-open">Afstem med banken</button>' : ''}</div>
   <h2>Drømme</h2>
   <div class="card" style="padding:6px 16px 10px">${dreams.map(dr => { const pct = dr.target ? Math.min(100, dr.saved / dr.target * 100) : 0;
     return `<div class="srow" data-act="tab" data-tab="droemme"><div class="between"><span>${dr.emoji} <b>${esc(dr.name || 'Drøm')}</b></span><span class="small muted">${dr.fixed ? kr(dr.saved) + ' sparet' : kr(dr.saved) + ' af ' + kr(dr.target)}</span></div><div class="bar thin"><i style="width:${pct}%"></i></div></div>`; }).join('')}</div>
@@ -1579,18 +1616,30 @@ function vHistory(){
     return `${hdr}<div class="li" data-act="entry-edit" data-id="${e.id}"><div class="ic">${l.ic}</div><div class="grow"><div>${esc(l.t)}</div><div class="tiny muted">${esc(l.sub)}${e.note && e.type === 'expense' ? ' · ' + esc(e.note) : ''}</div></div><div class="amt ${e.type !== 'expense' ? 'pos' : ''}">${e.type === 'expense' ? '−' : ''}${kr(e.amount)}</div></div>`; }).join('')
     : '<p class="muted small" style="margin:0">Intet registreret i denne periode endnu.</p>'}</div>`;
 }
+function vFeatures(){
+  const lv = (S.features || {}).level || 1;
+  return `${back()}
+  <h1>Funktioner</h1>
+  <p class="lead">Start enkelt, og slå mere til, når du er klar. Intet bliver slettet – du kan altid skifte frem og tilbage.</p>
+  ${[1, 2, 3].map(n => `<button class="card" style="all:unset;box-sizing:border-box;display:flex;gap:12px;align-items:center;width:100%;cursor:pointer;background:${lv === n ? 'var(--accent-soft)' : '#fff'};border-radius:16px;padding:14px 16px;margin:0 0 8px;box-shadow:0 1px 2px rgba(60,50,30,.05)${lv === n ? ';outline:2px solid var(--accent)' : ''}" data-act="feat-level" data-v="${n}">
+    <span style="font-size:28px">${LEVELS[n].ic}</span><span class="grow"><b>${LEVELS[n].name}</b>${lv === n ? ' <span class="pill ok">valgt</span>' : ''}<div class="small muted">${LEVELS[n].sub}</div></span></button>`).join('')}
+  <h2>Finjustér</h2>
+  <div class="card">${FEATURES.map(f => `<div class="item">${rowToggle('feat-on', f.k, feat(f.k))}<div><div class="iname">${f.ic} ${f.name} <span class="tiny muted">${LEVELS[f.lvl].ic}</span></div><div class="isub">${f.desc}</div></div></div>`).join('')}</div>
+  <p class="tiny muted">Appen foreslår selv det næste skridt, når du har brugt den et stykke tid.</p>`;
+}
 function vMore(){
   const c = S.backup.cloud;
   return `
   <h1>Mere</h1>
   <div class="card">
-    <div class="li" data-act="tab" data-tab="bank"><div class="ic">🏦</div><div class="grow">Bank og overførsler${transferChanges().length ? ' <span class="pill warn">ret beløb</span>' : ''}<div class="tiny muted">Konti, faste overførsler og tjekliste · ${(() => { const cl = checklist(); return `${cl.filter(c => S.checklist[c.k]).length} af ${cl.length} klaret`; })()}</div></div>›</div>
+    <div class="li" data-act="tab" data-tab="funk"><div class="ic">${LEVELS[(S.features || {}).level || 1].ic}</div><div class="grow">Funktioner<div class="tiny muted">${LEVELS[(S.features || {}).level || 1].name} · slå mere til, når du er klar</div></div>›</div>
+    ${feat('bank') ? `<div class="li" data-act="tab" data-tab="bank"><div class="ic">🏦</div><div class="grow">Bank og overførsler${transferChanges().length ? ' <span class="pill warn">ret beløb</span>' : ''}<div class="tiny muted">Konti, faste overførsler og tjekliste · ${(() => { const cl = checklist(); return `${cl.filter(c => S.checklist[c.k]).length} af ${cl.length} klaret`; })()}</div></div>›</div>` : ''}
     <div class="li" data-act="edit-open"><div class="ic">✏️</div><div class="grow">Ret budgettet<div class="tiny muted">Indtægter, poster, konti og drømme</div></div>›</div>
-    <div class="li" data-act="tab" data-tab="afstem"><div class="ic">🔎</div><div class="grow">Afstem med banken${reconDue().length ? ' <span class="pill warn">tid til tjek</span>' : ''}<div class="tiny muted">${S.lastRecon ? 'Senest ' + fmtDate(new Date(S.lastRecon)) : 'Sammenlign med saldoen i banken'} · påmindelser</div></div>›</div>
+    ${feat('recon') || feat('check') ? `<div class="li" data-act="tab" data-tab="afstem"><div class="ic">🔎</div><div class="grow">Afstem med banken${reconDue().length ? ' <span class="pill warn">tid til tjek</span>' : ''}<div class="tiny muted">${S.lastRecon ? 'Senest ' + fmtDate(new Date(S.lastRecon)) : 'Sammenlign med saldoen i banken'} · påmindelser</div></div>›</div>` : ''}
     <div class="li" data-act="tab" data-tab="paamind"><div class="ic">🔔</div><div class="grow">Daglig påmindelse<div class="tiny muted">Sådan sætter du den op på iPhone</div></div>›</div>
-    <div class="li" data-act="tab" data-tab="rapport"><div class="ic">📊</div><div class="grow">Månedsrapport<div class="tiny muted">Statistik og feedback for hver måned</div></div>›</div>
-    <div class="li" data-act="tab" data-tab="aar"><div class="ic">📅</div><div class="grow">Årsoverblik<div class="tiny muted">Hvornår kommer de store regninger?</div></div>›</div>
-    <div class="li" data-act="tab" data-tab="juster"><div class="ic">🎯</div><div class="grow">Justér efter virkeligheden<div class="tiny muted">Sammenlign budget med det, du faktisk brugte</div></div>›</div>
+    ${feat('report') ? `<div class="li" data-act="tab" data-tab="rapport"><div class="ic">📊</div><div class="grow">Månedsrapport<div class="tiny muted">Statistik og feedback for hver måned</div></div>›</div>` : ''}
+    ${feat('tools') ? `<div class="li" data-act="tab" data-tab="aar"><div class="ic">📅</div><div class="grow">Årsoverblik<div class="tiny muted">Hvornår kommer de store regninger?</div></div>›</div>` : ''}
+    ${feat('tools') ? `<div class="li" data-act="tab" data-tab="juster"><div class="ic">🎯</div><div class="grow">Justér efter virkeligheden<div class="tiny muted">Sammenlign budget med det, du faktisk brugte</div></div>›</div>` : ''}
     <div class="li" data-act="tab" data-tab="backup"><div class="ic">☁️</div><div class="grow">Backup og ny telefon<div class="tiny muted">${c ? 'Automatisk backup er slået til' : 'Ingen automatisk backup'}</div></div>›</div>
   </div>
   <div class="card">
@@ -2485,6 +2534,10 @@ const ACT = {
       if (S.checklist[k] && t){ S.bankAck[tk] = t.amount; S.bankAck['_n:' + tk] = t.name; } else { delete S.bankAck[tk]; delete S.bankAck['_n:' + tk]; } }
     save(); rerenderKeep(); },
   'env-rename': el => openEnvRename(el.dataset.k),
+  'feat-level': el => { S.features = {level: Number(el.dataset.v), on: {}}; save(); rerenderKeep(); toast(`${LEVELS[S.features.level].ic} ${LEVELS[S.features.level].name} er slået til.`); },
+  'nudge-yes': el => { const k = el.dataset.k; S.features = S.features || {level: 1, on: {}}; if (k === 'full') S.features = {level: 3, on: {}}; else S.features.on = {...(S.features.on || {}), [k]: true}; save();
+    const go = {bank: 'bank', report: 'rapport'}[k]; if (go){ UI.tab = go; render(); window.scrollTo(0, 0); } else rerenderKeep(); toast('Slået til. Du kan altid ændre det under Mere → Funktioner.'); },
+  'snooze': el => { S.snooze = {...(S.snooze || {}), [el.dataset.k]: Date.now() + Number(el.dataset.d || 7) * DAY}; save(); rerenderKeep(); },
   'pots-setup': () => { UI.edit = true; UI.screen = 'wizard'; S.step = steps().indexOf('droemme'); render(); window.scrollTo(0, 0); },
   'pot-use': el => openPotUse(el.dataset.id), 'pot-use-save': el => savePotUse(el.dataset.id),
   'buf-refill': () => { const b = buffer(), miss = b.target - (b.saved || 0); S.bufferRefill = {orig: b.monthly || 0}; b.monthly = Math.max(b.monthly || 0, Math.ceil(miss / 3 / 100) * 100); S.bufferSeen = true; save(); rerenderKeep(); toast(`Bufferen fyldes nu op med ${kr(b.monthly)} om måneden. Husk at rette overførslen i banken.`); },
@@ -2571,6 +2624,7 @@ document.addEventListener('change', e => {
   else if (t === 'rep-period'){ UI.repKey = el.value; render(); return; }
   else if (t === 'recon-freq'){ S.reconFreq = S.reconFreq || {}; S.reconFreq[id] = el.value; save(); rerenderKeep(); return; }
   else if (t === 'bank-split'){ S.bankSplit = S.bankSplit || {}; S.bankSplit[id] = el.checked; S.bankCard = S.bankCard || {}; if (el.checked && S.bankCard[id] === undefined) S.bankCard[id] = id === 'tantfjas'; save(); rerenderKeep(); return; }
+  else if (t === 'feat-on'){ S.features = S.features || {level: 1, on: {}}; S.features.on = {...(S.features.on || {}), [id]: el.checked}; save(); rerenderKeep(); return; }
   else if (t === 'pot-on'){ const d = pot(id); if (d){ d.on = el.checked; save(); rerenderKeep(); if (typeof refreshAvail === 'function') refreshAvail(); } return; }
   else if (t === 'bank-card'){ S.bankCard = S.bankCard || {}; S.bankCard[id] = el.checked; save(); rerenderKeep(); return; }
   else if (t === 'dream-split'){ S.dreamSplit = el.checked; save(); rerenderKeep(); return; }
