@@ -1319,15 +1319,22 @@ function vHome(){
   <div class="hero">
     ${d.st.budget > 0 ? `<div class="lbl">Du kan bruge cirka</div><div class="big">${kr(Math.max(0, d.perDay))}</div><div class="msg">om dagen på fornøjelser · ${esc(shortMsg(d))}</div>`
       : `<div class="lbl">Hverdag</div><div class="big">${kr(accStatus('hverdag').left)}</div><div class="msg">tilbage til løn</div>`}
+    ${(() => { const fb = reconDefs().find(b => b.key === 'forbrug'); if (!fb || fb.varIds.length < 2) return ''; const v = reconExpected(fb);
+      return `<button data-act="recon-open" style="all:unset;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;padding:9px 12px;border-radius:14px;background:rgba(255,255,255,.18);width:100%;box-sizing:border-box"><span style="font-size:13.5px">💳 Forbrug-kontoen burde vise</span><b style="font-size:16px;white-space:nowrap">${v < 0 ? '−' : ''}${kr(Math.abs(v))}</b></button>`; })()}
     <div class="mini">${accMini('hverdag')}${accMini('tantfjas')}${lp ? mini('post-open', 'data-k="i:toej"', lp.ic, 'Lommepenge', lp.spent, lp.budget) : ''}</div>
   </div>
   <p class="tiny muted" style="margin:6px 2px 0">Den lille streg viser, hvor langt du er i måneden. Er bjælken kortere, ligger du godt. <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="overblik">Alle konti ›</button></p>
+  ${(() => { if (!rDue.length) return ''; const sp = rDue.filter(b => b.type === 'spend').slice(0, 2), rest = rDue.filter(b => !sp.includes(b));
+    if (!sp.length) return banner(`Tid til at afstemme ${rest.map(b => esc(b.name)).join(' og ')} med banken.`, `<button class="btn small" data-act="recon-open">Afstem</button>`);
+    return `<div class="card soft" style="margin-top:12px"><div class="small"><b>🔎 Ugens tjek:</b> Hvad står der på ${sp.map(b => esc(b.name)).join(' og ')} i banken lige nu?</div>
+      ${sp.map(b => `<div class="row" style="gap:8px;margin-top:8px">${sp.length > 1 ? `<span class="small" style="min-width:86px">${b.icon} ${esc(b.name)}</span>` : ''}<input data-qrecon="${b.key}" inputmode="decimal" placeholder="Saldo i banken" style="flex:1;min-width:0"></div>`).join('')}
+      <div class="row" style="gap:8px;margin-top:8px;justify-content:space-between"><span class="tiny muted">${rest.length ? `Også ${rest.map(b => esc(b.name)).join(', ')} · <button class="btn link tiny" style="padding:0" data-act="recon-open">alle konti</button>` : 'Tager 10 sekunder.'}</span><button class="btn small" data-act="recon-quick">Tjek</button></div></div>`; })()}
   <h2 style="margin-top:16px">Hvad har du brugt?</h2>
   <div class="qgrid">${tiles.join('')}</div>
   ${(() => { const rows = postsFor(curPeriod().key, false).filter(r => (r.budget > 0 || r.spent > 0) && r.key !== 'i:toej'); UI.postPk = null; UI.postBack = 'hjem';
     return rows.length ? `<h2 style="margin-top:20px">Dine poster</h2><div class="pgrid">${rows.map(postCard).join('')}</div>` : ''; })()}
   ${nearEnd ? banner(`${kr(d.left)} tilbage på fornøjelser. Til ${dream.emoji} ${esc(dream.name)}?`, `<button class="btn small" data-act="to-dream" data-id="${dream.id}" data-amt="${Math.floor(d.left)}" data-from="tantfjas">Flyt</button>`) : ''}
-  ${rDue.length ? banner(`Tid til at afstemme ${rDue.map(b => esc(b.name)).join(' og ')} med banken.`, `<button class="btn small" data-act="recon-open">Afstem</button>`) : ''}
+
   ${backupDue ? banner('Tag en backup af dine tal.', `<button class="btn small" data-act="tab" data-tab="backup">Backup</button>`) : ''}`;
 }
 /* konvolutter: hvad der (cirka) står på hver bankkonto lige nu */
@@ -1640,13 +1647,20 @@ function openRecon(){
       <input data-recon="${b.key}" inputmode="decimal" placeholder="Saldo i banken">`; }).join('')}
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="recon-check">Se rapport</button></div>`);
 }
-function reconCheck(){
+function reconRows(sel){
   const defs = reconDefs();
-  const rows = [...document.querySelectorAll('[data-recon]')].filter(i => i.value.trim() !== '').map(i => {
-    const b = defs.find(x => x.key === i.dataset.recon), bank = Math.round(parseAmount(i.value)), exp = reconExpected(b);
+  return [...document.querySelectorAll(sel)].filter(i => i.value.trim() !== '').map(i => {
+    const b = defs.find(x => x.key === (i.dataset.recon || i.dataset.qrecon)), bank = Math.round(parseAmount(i.value)), exp = reconExpected(b);
     return {b, bank, exp, diff: exp === null ? null : bank - exp};
   });
-  if (!rows.length){ toast('Skriv mindst én saldo.'); return; }
+}
+function reconCheck(){ const rows = reconRows('[data-recon]'); if (!rows.length){ toast('Skriv mindst én saldo.'); return; } reconReport(rows); }
+function quickRecon(){
+  const rows = reconRows('[data-qrecon]'); if (!rows.length){ const i = document.querySelector('[data-qrecon]'); if (i) i.focus(); return; }
+  if (rows.every(r => r.diff !== null && Math.abs(r.diff) < 10)){ UI.recon = rows; reconApply(); toast('Det passer præcis. Godt gået. 🌿'); return; }
+  reconReport(rows);
+}
+function reconReport(rows){
   UI.recon = rows;
   const sel = (b, opts) => `<select data-recon-act="${b.key}" style="margin-top:6px">${opts.map(([v, l], k) => `<option value="${v}" ${k === 0 ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const accName = id => ACC[id] ? ACC[id].name : id;
@@ -1659,8 +1673,8 @@ function reconCheck(){
     if (d !== null && !ok){
       if (b.type === 'spend'){
         const ids = b.varIds.length ? b.varIds : ['hverdag'];
-        extra = d < 0 ? `<p class="tiny muted" style="margin:6px 0 0">Der er sandsynligvis købt noget, som ikke er skrevet ind.</p>${sel(b, [...ids.map(id => ['spend:' + id, `Skriv ${kr(-d)} ind som glemt forbrug på ${accName(id)}`]), ['none', 'Gør ingenting']])}`
-          : `<p class="tiny muted" style="margin:6px 0 0">Der er flere penge, end appen regnede med – måske en refusion eller penge fra før.</p>${sel(b, [...ids.map(id => ['inc:' + id, `Læg ${kr(d)} til ${accName(id)}`]), ['none', 'Gør ingenting']])}`;
+        extra = d < 0 ? `<p class="tiny muted" style="margin:6px 0 0">Der er sandsynligvis købt noget, som ikke er skrevet ind.</p>${sel(b, [...ids.map(id => ['spend:' + id, `Glemt forbrug på ${accName(id)}`]), ['none', 'Gør ingenting']])}`
+          : `<p class="tiny muted" style="margin:6px 0 0">Der er flere penge, end appen regnede med – måske en refusion eller penge fra før.</p>${sel(b, [...ids.map(id => ['inc:' + id, `Læg det til ${accName(id)}`]), ['none', 'Gør ingenting']])}`;
       } else if (b.type === 'bills'){
         const mo = new Date(curPeriod().start.getTime() + 5 * DAY).getMonth() + 1;
         const due = billsBank(b).filter(it => dueMonths(it).includes(mo) && it.freq !== 'm');
@@ -2306,6 +2320,7 @@ const ACT = {
   'inv-del': el => { S.invest.list = S.invest.list.filter(x => x.id !== el.dataset.id); save(); rerenderKeep(); refreshAvail(); },
   'recon-open': openRecon, 'recon-check': reconCheck,
   'recon-apply': () => reconApply(),
+  'recon-quick': quickRecon,
   'cash-open': openCash, 'cash-save': saveCash,
   'group-open': el => openGroup(el.dataset.g),
   'group-save': el => saveGroup(el.dataset.g),
@@ -2435,6 +2450,7 @@ document.addEventListener('input', e => {
   if (t === 'dream'){ const d = dreamById(el.dataset.id); const f = el.dataset.f; d[f] = f === 'name' ? el.value : parseAmount(el.value); save(); const s = $('#dsub-' + d.id); if (s) s.innerHTML = dreamSub(d); refreshAvail(); return; }
 });
 document.addEventListener('input', e => { if (['gB','gP','gK'].includes(e.target.id)) updateGross(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.qrecon){ e.preventDefault(); quickRecon(); } });
 document.addEventListener('input', e => { if (e.target.id === 'tdAmt'){ const b = document.querySelector('[data-act="todream-save"]'); if (b) updateTdInfo(b.dataset.id); } });
 document.addEventListener('change', e => {
   const el = e.target;
