@@ -1590,7 +1590,7 @@ function weekLine(){
 }
 const TG = (id, name, ic, item) => ({id, name, ic, item});
 const TAGS = {
-  hverdag: [TG('dagligvarer','Dagligvarer','🛒','mad'), TG('bager','Bager','🥐','mad'), TG('toilet','Toiletartikler','🧴','husholdning'), TG('rengoering','Rengøring','🧽','husholdning'), TG('apotek','Apotek','💊','medicin'), TG('takeaway','Takeaway','🍜',null), TG('hjem','Til hjemmet','🔨',null), TG('transport','Transport og billetter','🚌',null)],
+  hverdag: [TG('dagligvarer','Dagligvarer','🛒','mad'), TG('takeaway','Takeaway','🍜',null), {...TG('husholdning','Rengøring og toiletartikler','🧽','husholdning'), ifItem: true}, TG('apotek','Apotek','💊','medicin'), TG('hjem','Til hjemmet','🔨',null), TG('transport','Transport og billetter','🚌',null)],
   pet: [TG('dyr','Kæledyr','🐾','dyrfoder')],
   tantfjas: [TG('cafe','Café','☕','cafe'), TG('takeaway','Takeaway','🍜','takeaway'), TG('restaurant','Restaurant','🍽️','takeaway'), TG('oplevelser','Biograf og oplevelser','🎬','oplevelser'), TG('shopping','Shopping','🛍️','smaating'), TG('gaver','Gaver','🎁','gaver')],
   pleje: [TG('frisor','Frisør','✂️','frisor'), TG('hudpleje','Hudpleje og produkter','🧴','hudpleje'), TG('tandlaege','Tandlæge','🦷','tandlaege'), TG('negle','Negle og skønhed','💅','negle'), TG('briller','Briller og linser','👓','briller'), TG('traening','Træning','🏃',null)],
@@ -1626,7 +1626,12 @@ function homeGroups(){
     hint: dv ? 'Det, der ikke passer andre steder: batterier, frimærker, et gebyr, en indsamling. Trækkes fra din Diverse-post – ikke fra madpengene.' : 'Det, der ikke passer andre steder: batterier, frimærker, et gebyr, en indsamling. Trækkes fra ' + ACC.hverdag.name + '.'});
   const br = ownItem('braendstof');
   if (h.car && br) g.push({key: 'bil', name: 'Bil', ic: '🚗', acc: accOf(br), tags: TAGS.bil});
-  g.forEach(x => { if (!x.simple) x.tags = [...x.tags, ...((S.customTags || {})[x.key] || [])]; });
+  g.forEach(x => { if (x.simple) return;
+    x.allTags = [...x.tags.filter(t => !t.ifItem || ownItem(t.item)), ...((S.customTags || {})[x.key] || [])];
+    const ord = (S.tagOrder || {})[x.key] || [], pos = t => { const i = ord.indexOf(t.id); return i < 0 ? 999 + x.allTags.indexOf(t) : i; };
+    x.allTags.sort((a, b) => pos(a) - pos(b));
+    const hid = (S.tagHide || {})[x.key] || [];
+    x.tags = x.allTags.filter(t => !hid.includes(t.id)); });
   return g;
 }
 const groupByKey = k => homeGroups().find(g => g.key === k);
@@ -1717,7 +1722,7 @@ function monthReport(pk){
   const ex = S.entries.filter(e => e.p === pk && e.type === 'expense');
   const days = new Set(ex.map(e => sod(new Date(e.ts)).getTime())).size;
   const pp = prevKey(pk), prevSpent = S.entries.filter(e => e.p === pp && e.type === 'expense').reduce((s, e) => s + e.amount, 0);
-  return {pk, accs, budget, spent, surplus, over, posts, count: ex.length, days, prevSpent, top: byLabel(ex).slice(0, 3), cats: byLabel(S.entries.filter(e => e.p === pk && e.type === 'expense'))};
+  return {pk, accs, budget, spent, surplus, over, posts, count: ex.length, days, prevSpent, top: byLabel(ex).slice(0, 3), cats: byLabel(S.entries.filter(e => e.p === pk && e.type === 'expense')), nocat: S.entries.filter(e => e.p === pk && e.type === 'expense' && e.nocat).reduce((x, e) => x + e.amount, 0)};
 }
 function reportHtml(R, live){
   const good = R.posts.filter(r => !r.rare && r.budget > 0 && r.spent > 0 && r.budget - r.spent >= 1).sort((a, b) => (b.budget - b.spent) - (a.budget - a.spent));
@@ -1739,7 +1744,7 @@ function reportHtml(R, live){
   ${good.length && R.count ? `<div class="card soft small"><b>Det gik godt</b><p style="margin:6px 0 0">${good.slice(0, 3).map(r => `${r.ic} ${esc(r.name)}: ${kr(r.budget - r.spent)} under`).join('<br>')}</p></div>` : ''}
   ${bad.length && R.count ? `<div class="card amber small"><b>Hold lidt øje med</b><p style="margin:6px 0 0">${bad.slice(0, 3).map(r => `${r.ic} ${esc(r.name)}: ${kr(r.spent - r.budget)} over`).join('<br>')}</p>${live ? '' : `<p class="tiny" style="margin:6px 0 0">Sker det flere måneder i træk, er budgettet måske for lavt. Se <i>Justér efter virkeligheden</i> under Mere.</p>`}</div>` : ''}
   ${(R.cats || []).length ? (() => { const cs = R.cats.slice(0, 10), mx = cs[0][1].sum || 1, tot = R.cats.reduce((x, c) => x + c[1].sum, 0) || 1;
-    return `<h2>Hvad pengene gik til</h2><div class="card" style="padding:10px 16px">${cs.map(([n, v]) => `<div style="margin:6px 0"><div class="between small"><span>${v.ic || '•'} ${esc(n)}</span><span><b>${kr(v.sum)}</b> <span class="tiny muted">${Math.round(v.sum / tot * 100)} %</span></span></div><div class="bar thin"><i style="width:${Math.max(2, v.sum / mx * 100)}%"></i></div></div>`).join('')}${R.cats.length > 10 ? `<p class="tiny muted" style="margin:6px 0 0">+ ${R.cats.length - 10} andre for ${kr(R.cats.slice(10).reduce((x, c) => x + c[1].sum, 0))}</p>` : ''}<p class="tiny muted" style="margin:8px 0 0">Samme kategori tæller sammen, uanset knap – fx café fra lommepenge og fra Fornøjelser.</p></div>`; })() : ''}`;
+    return `<h2>Hvad pengene gik til</h2><div class="card" style="padding:10px 16px">${cs.map(([n, v]) => `<div style="margin:6px 0"><div class="between small"><span>${v.ic || '•'} ${esc(n)}</span><span><b>${kr(v.sum)}</b> <span class="tiny muted">${Math.round(v.sum / tot * 100)} %</span></span></div><div class="bar thin"><i style="width:${Math.max(2, v.sum / mx * 100)}%"></i></div></div>`).join('')}${R.cats.length > 10 ? `<p class="tiny muted" style="margin:6px 0 0">+ ${R.cats.length - 10} andre for ${kr(R.cats.slice(10).reduce((x, c) => x + c[1].sum, 0))}</p>` : ''}<p class="tiny muted" style="margin:8px 0 0">Samme kategori tæller sammen, uanset knap – fx café fra lommepenge og fra Fornøjelser.</p>${R.nocat > 0 ? `<p class="tiny muted" style="margin:4px 0 0">${Math.round(R.nocat / tot * 100)} % (${kr(R.nocat)}) er gemt uden kategori. Jo flere der har en, jo bedre bliver billedet.</p>` : ''}</div>`; })() : ''}`;
 }
 function surplusIdeas(amount){
   if (!(amount >= 50)) return '';
@@ -1995,7 +2000,7 @@ function vAccount(){
 const backTo = () => `<button class="btn link" data-act="tab" data-tab="overblik">‹ Overblik</button>`;
 function chipsHtml(G){
   return G.tags.map(t => `<button class="chip ${UI.chip === t.id ? 'on' : ''}" data-act="chip" data-id="${t.id}">${t.ic || ''} ${esc(t.name)}</button>`).join('')
-    + `<button class="chip" data-act="tag-add" style="border-style:dashed">＋ Eget valg</button>`;
+    + `<button class="chip" data-act="tag-add" style="border-style:dashed">＋ Ny</button><button class="chip" data-act="tag-edit" style="border-style:dashed">✏️ Tilpas</button>`;
 }
 function openGroup(k){
   const G = groupByKey(k); if (!G) return;
@@ -2005,25 +2010,48 @@ function openGroup(k){
   if (gRes.length){ const l = gRes.reduce((x, i) => x + itemReserve(i).left, 0); head = `Sat til side · ${l < 0 ? kr(-l) + ' mangler' : kr(l) + ' klar'}`; }
   else if (G.item && !(monthly(itemById(G.item)) > 0)) head = `${esc(itemById(G.item).name)} · sæt et beløb under Budget`;
   else if (G.item){ const pl = postLeft(itemById(G.item)), l = pl.left; head = `${l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'}${pl.carry ? ` · ${pl.carry > 0 ? 'inkl. ' + kr(pl.carry) + ' gemt' : kr(-pl.carry) + ' trukket'} fra før` : ' denne måned'}`; }
-  UI.chip = G.def || null; UI.grp = k;
+  const use = (S.tagUse || {})[k] || {}, top = G.tags.filter(t => use[t.id] > 0).sort((a, b) => use[b.id] - use[a.id])[0];
+  UI.chip = top ? top.id : (G.tags.some(t => t.id === G.def) ? G.def : null); UI.grp = k; UI.nocatAsk = false;
   openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${head}</div></div></div>
     <input id="amt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
     ${G.simple ? `<p class="small muted" style="margin:12px 0 0">${G.hint}</p>` : `<div class="chips" id="chips">${chipsHtml(G)}</div>
     <div id="addTag"></div>
-    <p class="tiny muted" style="margin:6px 0 0">Vælg hvad det var – så kan du senere se, hvor pengene går hen.</p>`}
+    <p class="tiny muted" id="catHint" style="margin:6px 0 0">Vælg hvad det var – så kan du senere se, hvor pengene går hen.</p>`}
     <input id="note" placeholder="${G.simple ? 'Note (valgfri) – f.eks. en bog eller hobby' : 'Note (valgfri)'}" style="margin-top:10px" enterkeyhint="done">
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="group-save" data-g="${k}">Gem</button></div>`);
+  if (UI.amtKeep){ $('#amt').value = UI.amtKeep; UI.amtKeep = ''; }
   $('#amt').focus();
 }
+function openTagEdit(k){
+  const G = groupByKey(k); if (!G) return; const hid = (S.tagHide || {})[k] || [], cus = ((S.customTags || {})[k] || []).map(t => t.id);
+  openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>Kategorier · ${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">Vis det, du bruger – skjul resten</div></div></div>
+    <div class="card" style="padding:2px 12px;margin-top:10px">${G.allTags.map((t, i) => `<div class="between" style="padding:7px 0;gap:8px;border-top:${i ? '1px solid var(--line)' : '0'}">
+      <span class="small" style="min-width:0;${hid.includes(t.id) ? 'opacity:.45' : ''}">${t.ic || '🏷️'} ${esc(t.name)}</span>
+      <span class="row" style="gap:4px;flex:none">${i ? `<button class="btn small ghost" style="padding:4px 9px" data-act="tag-up" data-id="${t.id}" aria-label="Flyt op">↑</button>` : ''}
+      ${cus.includes(t.id) ? `<button class="btn small ghost" style="padding:4px 9px;color:var(--warm)" data-act="tag-del" data-id="${t.id}" aria-label="Slet">🗑</button>` : ''}
+      ${rowToggle('tag-hide', t.id, !hid.includes(t.id))}</span></div>`).join('')}</div>
+    <label class="f">Ny kategori</label>
+    <div class="row" style="gap:8px"><input id="ntIc" value="🏷️" maxlength="4" style="width:58px;text-align:center"><input id="ntName" placeholder="F.eks. Bager, Kiosk, Golf" style="flex:1"><button class="btn small" data-act="tag-new">Tilføj</button></div>
+    <p class="tiny muted">Skjulte kategorier forsvinder fra knappen, men det, du har registreret på dem, bliver i statistikken. Samme navn på flere knapper tæller sammen.</p>
+    <button class="btn mt" data-act="tag-done">Færdig</button>`);
+}
+function tagMove(k, id){ const G = groupByKey(k); const ids = G.allTags.map(t => t.id), i = ids.indexOf(id); if (i > 0){ [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; S.tagOrder = S.tagOrder || {}; S.tagOrder[k] = ids; save(); openTagEdit(k); } }
 function saveGroup(k){
   const amount = parseAmount($('#amt').value);
   if (!(amount > 0)){ $('#amt').focus(); $('#amt').style.borderColor = 'var(--warm)'; return; }
   const G = groupByKey(k), tag = G.tags.find(t => t.id === UI.chip);
+  const today = new Date().toDateString();
+  if (!tag && !G.simple && G.tags.length && S.tagHintDay !== today && !UI.nocatAsk){
+    UI.nocatAsk = true; const h = $('#catHint'); if (h){ h.innerHTML = '<b style="color:var(--warm)">Vil du vælge, hvad det var?</b> Så bliver statistikken bedre. Tryk Gem igen for at gemme uden.'; }
+    return;
+  }
+  if (!tag && UI.nocatAsk) S.tagHintDay = today;
+  if (tag){ S.tagUse = S.tagUse || {}; const u = S.tagUse[k] = S.tagUse[k] || {}; u[tag.id] = (u[tag.id] || 0) + 1; }
   const mapped = !G.item && tag && tag.item ? ownItem(tag.item) : null;
   const item = G.item || (mapped ? mapped.id : null);
   const a = G.item ? G.acc : (mapped ? accOf(mapped) : G.acc), now = Date.now();
   const label = tag ? (G.item ? `${tag.name} – ${G.name}` : tag.name) : (G.item && G.sub ? `${G.sub} – ${G.name}` : G.name);
-  const e = {id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'expense', item, acc: a, amount, note: $('#note').value.trim(), tag: tag ? tag.id : null, label, ic: tag ? tag.ic : G.ic};
+  const e = {id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'expense', item, acc: a, amount, note: $('#note').value.trim(), tag: tag ? tag.id : null, label, ic: tag ? tag.ic : G.ic, ...(!tag && !G.simple && G.tags.length ? {nocat: true} : {})};
   S.entries.push(e); save(); closeSheet(); rerenderKeep(); spendToast(e, a);
 }
 function spendToast(e, a){
@@ -3019,11 +3047,17 @@ const ACT = {
   'cash-open': openCash, 'cash-save': saveCash,
   'group-open': el => openGroup(el.dataset.g),
   'group-save': el => saveGroup(el.dataset.g),
+  'tag-edit': () => { UI.amtKeep = ($('#amt') || {}).value || ''; openTagEdit(UI.grp); },
+  'tag-done': () => openGroup(UI.grp),
+  'tag-up': el => tagMove(UI.grp, el.dataset.id),
+  'tag-hide': el => { S.tagHide = S.tagHide || {}; const h = S.tagHide[UI.grp] = S.tagHide[UI.grp] || [], i = h.indexOf(el.dataset.id); if (i >= 0) h.splice(i, 1); else h.push(el.dataset.id); save(); openTagEdit(UI.grp); },
+  'tag-del': el => { const l = (S.customTags || {})[UI.grp] || []; S.customTags[UI.grp] = l.filter(t => t.id !== el.dataset.id); save(); openTagEdit(UI.grp); },
+  'tag-new': () => { const n = $('#ntName').value.trim(); if (!n) return $('#ntName').focus(); S.customTags = S.customTags || {}; (S.customTags[UI.grp] = S.customTags[UI.grp] || []).push({id: 'c' + uid(), name: n, ic: $('#ntIc').value.trim() || '🏷️', item: null}); save(); openTagEdit(UI.grp); toast(`${esc(n)} er tilføjet.`); },
   'tag-add': () => { $('#addTag').innerHTML = `<div class="row" style="margin-top:8px"><input id="newTag" placeholder="F.eks. Ridning" style="flex:1"><button class="btn small" data-act="tag-save">Tilføj</button></div>`; $('#newTag').focus(); },
   'tag-save': () => { const n = $('#newTag').value.trim(); if (!n) return; S.customTags = S.customTags || {}; const id = 'c' + uid();
     (S.customTags[UI.grp] = S.customTags[UI.grp] || []).push({id, name: n, ic: '🏷️', item: null}); UI.chip = id; save();
     $('#chips').innerHTML = chipsHtml(groupByKey(UI.grp)); $('#addTag').innerHTML = ''; },
-  chip: el => { UI.chip = UI.chip === el.dataset.id ? null : el.dataset.id; document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.id === UI.chip)); },
+  chip: el => { UI.chip = el.dataset.id; document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.id === UI.chip)); },
   'post-open': el => { UI.postKey = el.dataset.k; if (UI.tab !== 'rapport') UI.postPk = null; UI.tab = 'post'; render(); window.scrollTo(0, 0); },
   'acc-open': el => { UI.accId = el.dataset.id; UI.tab = 'konto'; render(); },
   'start-save': saveStart,
@@ -3186,6 +3220,7 @@ document.addEventListener('change', e => {
   if (el.dataset.in === 'billstart'){ rerenderKeep(); return; }
   const t = el.dataset.ch; if (!t) return;
   const id = el.dataset.id;
+  if (t === 'tag-hide'){ S.tagHide = S.tagHide || {}; const h = S.tagHide[UI.grp] = S.tagHide[UI.grp] || [], i = h.indexOf(id); if (el.checked && i >= 0) h.splice(i, 1); else if (!el.checked && i < 0) h.push(id); save(); openTagEdit(UI.grp); return; }
   if (t === 'item-on'){ const it = itemById(id); it.on = el.checked; it._set = true; UI.chkOff = UI.chkOff || new Set(); UI.chkOff.add(id); }
   else if (t === 'item-freq'){ const it = itemById(id); it.freq = el.value; it.touched = true; }
   else if (t === 'item-mstart'){ itemById(id).mStart = Number(el.value); }
