@@ -2271,7 +2271,7 @@ function openGroup(k, chip){
   const use = (S.tagUse || {})[k] || {}, top = G.tags.filter(t => use[t.id] > 0).sort((a, b) => use[b.id] - use[a.id])[0];
   UI.chip = chip && G.tags.some(t => t.id === chip) ? chip : top ? top.id : (G.tags.some(t => t.id === G.def) ? G.def : null); UI.grp = k; UI.nocatAsk = false;
   const gIt = G.item ? itemById(G.item) : null, canTop = gIt && (gIt.person === 'a1' || gIt.person === 'a2');
-  openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${head}${canTop ? ` · <button class="btn link small" style="padding:0" data-act="topup-open" data-id="${gIt.id}">＋ Sæt penge ind</button>` : ''}</div></div></div>
+  openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div style="min-width:0"><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${head}</div></div>${canTop ? `<button class="btn small soft" style="margin-left:auto;flex:none;padding:8px 12px;white-space:nowrap" data-act="topup-open" data-id="${gIt.id}" aria-label="Sæt penge ind">💚 Sæt ind</button>` : ''}</div>
     <input id="amt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
     ${G.simple ? `<p class="small muted" style="margin:10px 0 0">${G.hint}</p>` : `<div class="chips ${G.tags.length > 5 ? 'scroll2' : ''}" id="chips">${chipsHtml(G)}</div>
     <p class="tiny muted" id="catHint" style="margin:4px 0 0"></p>`}
