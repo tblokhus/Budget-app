@@ -47,8 +47,11 @@ export async function onRequestPut({ params, env, request }) {
     return json({ error: 'ugyldige data' }, 400);
   }
 
-  await env.BUDGET_KV.put('b:' + id, body);
-  if (!existing) await env.BUDGET_KV.put('t:' + id, tokenHash);
+  // Eksempel-husstande (demo) slettes automatisk, når de ikke har været brugt i 7 dage.
+  // Hver gang appen synkroniserer, starter de 7 dage forfra.
+  const opt = request.headers.get('x-demo') === '1' ? { expirationTtl: 7 * 24 * 3600 } : undefined;
+  await env.BUDGET_KV.put('b:' + id, body, opt);
+  if (!existing || opt) await env.BUDGET_KV.put('t:' + id, tokenHash, opt);
   return json({ ok: true, t: Date.now() });
 }
 
