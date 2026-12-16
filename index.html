@@ -1556,16 +1556,22 @@ function sharePlan(){
   const lp = p => activeItems().filter(i => i.kind === 'var' && i.person === p).reduce((x, i) => x + monthly(i), 0);
   return {mode: sp.mode || 'income', i1, i2, shared, C, need, s1, t1, t2, rows, lp1: lp('a1'), lp2: lp('a2'), rest1: Math.round(i1 - t1 - lp('a1')), rest2: Math.round(i2 - t2 - lp('a2'))};
 }
+const gen = n => /[sxz]$/i.test(n || '') ? n + "'" : (n || '') + 's'; // dansk ejefald: Mads' / Annas
+const SPLIT_TXT = {joint: 'I har fælles økonomi', income: 'efter indkomst', equal: 'lige meget hver', fixed: 'som I selv har aftalt'};
 function perPersonPlan(){
   const P = sharePlan(); if (!P) return '';
-  const box = (p, t, inc, lp, rest) => { const pv = (S.privAcc || []).filter(a => a.owner === p), pvm = pv.reduce((x, a) => x + (a.monthly || 0), 0); rest -= pvm; return `<div class="card" style="padding:10px 16px"><div class="between"><b>${esc(personName(p))}</b><b>${kr(t + pvm)}/md</b></div>
-    <table class="plan" style="margin-top:6px">${P.rows.filter(r => r[p] >= 1).map(r => `<tr><td class="small">${esc(personName(p))}s lønkonto → <b>${esc(r.name)}</b></td><td class="r small">${kr(r[p])}</td></tr>`).join('')}
-    ${pv.map(a => `<tr class="go" data-act="pv-open" data-id="${a.id}"><td class="small">${esc(personName(p))}s lønkonto → <b>${a.emoji || ''} ${esc(a.name)}</b> <span class="tiny muted">privat</span></td><td class="r small">${kr(a.monthly || 0)}</td></tr>`).join('')}</table>
-    <p class="tiny muted" style="margin:6px 0 0">Tilbage på egen konto: ${kr(Math.max(0, rest + lp))}${lp > 0 ? ` – heraf lommepenge ${kr(Math.round(lp))}` : ''}${rest > 0 ? ` og ${kr(rest)} i luft` : ''}${rest < 0 ? ` <b style="color:var(--warm)">Mangler ${kr(-rest)}</b>` : ''}</p></div>`; };
-  return `<h2>Hvem overfører hvad</h2>
-    <p class="small muted" style="margin:0 0 8px">Hver løn lander på egen konto. Herfra overfører hver sin andel til de fælles konti – ${{income: 'efter indkomst', equal: 'lige delt', fixed: 'som I selv har valgt'}[P.mode]}. <a href="#" data-act="split-edit">Ret fordelingen</a></p>
-    ${box('a1', P.t1, P.i1, P.lp1, P.rest1)}${box('a2', P.t2, P.i2, P.lp2, P.rest2)}
-    ${P.shared > 0 ? `<p class="tiny muted">Fælles indtægter (${kr(Math.round(P.shared))}/md, f.eks. børneydelse) sættes ind på ${esc(envName('regninger'))} og er trukket fra først.</p>` : ''}`;
+  const hub = esc(envName(HUB));
+  const pvOf = p => (S.privAcc || []).filter(a => a.owner === p);
+  const pvRows = p => pvOf(p).map(a => `<tr class="go" data-act="pv-open" data-id="${a.id}"><td class="small">${esc(gen(personName(p)))} lønkonto → <b>${a.emoji || ''} ${esc(a.name)}</b> <span class="tiny muted">privat</span></td><td class="r small">${kr(a.monthly || 0)}</td></tr>`).join('');
+  const left = (rest, lp) => `<p class="tiny muted" style="margin:6px 0 0">Tilbage: ${kr(Math.max(0, rest + lp))}${lp > 0 ? ` – heraf lommepenge ${kr(Math.round(lp))}` : ''}${rest > 0 ? ` og ${kr(rest)} i luft` : ''}${rest < 0 ? ` <b style="color:var(--warm)">Mangler ${kr(-rest)}</b>` : ''}</p>`;
+  const box = (p, t, lp, rest) => { const pvm = pvOf(p).reduce((x, a) => x + (a.monthly || 0), 0); return `<div class="card" style="padding:10px 16px">
+    <table class="plan"><tr><td><b>${esc(gen(personName(p)))} lønkonto → ${hub}</b></td><td class="r"><b>${kr(t)}</b></td></tr>${pvRows(p)}</table>${left(rest - pvm, lp)}</div>`; };
+  const joint = () => { const pvm = [...pvOf('a1'), ...pvOf('a2')].reduce((x, a) => x + (a.monthly || 0), 0), lp = P.lp1 + P.lp2, rest = Math.round(P.i1 + P.i2 - P.need - lp - pvm);
+    return `<div class="card" style="padding:10px 16px"><table class="plan"><tr><td><b>Lønkonto → ${hub}</b></td><td class="r"><b>${kr(P.need)}</b></td></tr>${pvRows('a1')}${pvRows('a2')}</table>${left(rest, lp)}</div>`; };
+  return `<h3 style="margin:14px 0 6px">Ind på ${hub}</h3>
+    <p class="small muted" style="margin:0 0 8px">${P.mode === 'joint' ? 'I har fælles økonomi, så det er ét beløb.' : `Hver betaler ét beløb ind – ${SPLIT_TXT[P.mode] || SPLIT_TXT.income}.`} <a href="#" data-act="split-edit">Ret fordelingen</a></p>
+    ${P.mode === 'joint' ? joint() : box('a1', P.t1, P.lp1, P.rest1) + box('a2', P.t2, P.lp2, P.rest2)}
+    ${P.shared > 0 ? `<p class="tiny muted" style="margin:0 0 8px">Fælles indtægter (${kr(Math.round(P.shared))}/md, f.eks. børneydelse) går direkte ind på ${hub} og er trukket fra først.</p>` : ''}`;
 }
 function openPrivAcc(id){
   const a = (S.privAcc || []).find(x => x.id === id); if (!a) return;
@@ -1578,8 +1584,8 @@ function openPrivAcc(id){
 function splitCard(){
   const P = sharePlan(), m = P.mode, n1 = esc(personName('a1')), n2 = esc(personName('a2'));
   return `<h2>Hvordan deler I de fælles udgifter?</h2><div class="card">
-    <div class="seg" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr))">${[['income', 'Efter indkomst'], ['equal', 'Lige'], ['fixed', 'Selv valgt']].map(([v, l]) => `<button class="${m === v ? 'on' : ''}" style="padding:8px 4px;font-size:14px;white-space:normal;line-height:1.15" data-act="split-mode" data-v="${v}">${l}</button>`).join('')}</div>
-    <p class="tiny muted" style="margin:6px 0 0">${m === 'income' ? 'Den, der tjener mest, betaler mest – det er ofte det mest fair.' : m === 'equal' ? 'Hver betaler halvdelen.' : `Skriv hvad ${n1} betaler om måneden – ${n2} betaler resten.`}</p>
+    <div class="seg" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr))">${[['joint', 'Fælles økonomi'], ['equal', 'Lige meget'], ['income', 'Efter indkomst'], ['fixed', 'Vi aftaler selv']].map(([v, l]) => `<button class="${m === v ? 'on' : ''}" style="padding:8px 4px;font-size:14px;white-space:normal;line-height:1.15" data-act="split-mode" data-v="${v}">${l}</button>`).join('')}</div>
+    <p class="tiny muted" style="margin:6px 0 0">${m === 'joint' ? 'Jeres løn går samme sted ind. Appen viser bare, hvad der skal ind på budgetkontoen i alt.' : m === 'income' ? 'Den, der tjener mest, betaler mest – det er ofte det mest fair.' : m === 'equal' ? 'Hver betaler halvdelen.' : `Skriv hvad ${n1} betaler om måneden – ${n2} betaler resten.`}</p>
     ${m === 'fixed' ? `<label class="f">${n1} betaler til det fælles</label><input data-in="split-a1" inputmode="decimal" value="${(S.split || {}).a1 || ''}" placeholder="0 kr.">` : ''}
     <div id="splitSum">${splitSum(P)}</div></div>
     <h2>Hvordan betaler I?</h2><div class="card">
@@ -1589,9 +1595,20 @@ function splitCard(){
 function splitSum(P = sharePlan()){
   if (!P || !P.need) return '';
   const row = (n, t, i, lp, rest) => `<div class="between small" style="padding:4px 0"><span>${esc(n)}</span><span><b>${kr(t)}</b>/md${i > 0 ? ` <span class="tiny muted">(${Math.round(t / i * 100)} % af lønnen)</span>` : ''}</span></div>`;
+  if (P.mode === 'joint') return `<div class="between small" style="margin-top:10px;padding:4px 0"><span>I alt ind på ${esc(envName(HUB))}</span><span><b>${kr(P.need)}</b>/md</span></div>`;
   return `<div style="margin-top:10px">${row(personName('a1'), P.t1, P.i1)}${row(personName('a2'), P.t2, P.i2)}</div>
     ${P.shared > 0 ? `<p class="tiny muted" style="margin:4px 0 0">Fælles indtægter (f.eks. børneydelse) på ${kr(Math.round(P.shared))}/md er trukket fra først.</p>` : ''}
     ${P.rest1 < 0 || P.rest2 < 0 ? `<p class="tiny" style="color:var(--warm);margin:6px 0 0">${esc(personName(P.rest1 < 0 ? 'a1' : 'a2'))} har ikke nok tilbage efter sin andel og lommepenge.</p>` : ''}`;
+}
+/* par: hver betaler ét beløb ind på budgetkontoen, som sender videre til de andre konti */
+const HUB = 'regninger';
+function standingOrders(){
+  const tl = transferList(); if (!twoAdults()) return tl;
+  const P = sharePlan(), hub = envName(HUB), out = [];
+  if (P.mode === 'joint') out.push({k: 'in:joint', name: `Lønkonto → ${hub}`, amount: Math.round(P.need)});
+  else { if (P.t1 >= 1) out.push({k: 'in:a1', name: `${gen(personName('a1'))} lønkonto → ${hub}`, amount: P.t1}); if (P.t2 >= 1) out.push({k: 'in:a2', name: `${gen(personName('a2'))} lønkonto → ${hub}`, amount: P.t2}); }
+  tl.filter(t => t.k !== HUB).forEach(t => out.push({...t, name: `${hub} → ${t.name}`}));
+  return out;
 }
 function transferList(){
   const out = [];
@@ -1602,7 +1619,7 @@ function transferList(){
   return out;
 }
 function transferChanges(){
-  const ack = S.bankAck || {}, now = transferList(), out = [];
+  const ack = S.bankAck || {}, now = standingOrders(), out = [];
   now.forEach(t => { if (ack[t.k] !== undefined && Math.abs(ack[t.k] - t.amount) >= 1) out.push({...t, old: ack[t.k]}); });
   const keys = new Set(now.map(t => t.k));
   Object.keys(ack).forEach(k => { if (!keys.has(k)) out.push({k, name: ack['_n:' + k] || k, amount: 0, old: ack[k], gone: true}); });
@@ -1611,8 +1628,8 @@ function transferChanges(){
   return out.filter(c => !c.k.startsWith('_n:'));
 }
 function ackTransfers(){
-  const a = {}; transferList().forEach(t => { a[t.k] = t.amount; a['_n:' + t.k] = t.name; }); S.bankAck = a;
-  transferList().forEach(t => { S.checklist['overf:' + t.k] = true; });
+  const a = {}; standingOrders().forEach(t => { a[t.k] = t.amount; a['_n:' + t.k] = t.name; }); S.bankAck = a;
+  standingOrders().forEach(t => { S.checklist['overf:' + t.k] = true; });
 }
 function changesBanner(where){
   const ch = transferChanges(); if (!ch.length) return '';
@@ -1626,8 +1643,9 @@ function checklist(){
   bankAccounts().forEach(b => {
     if (b.key === 'invest'){ S.invest.list.forEach(x => { if (!(x.monthly > 0)) return; out.push({k: 'opret:inv:' + x.id, t: `Opret investeringskontoen <b>${esc(x.name || 'Investering')}</b> (f.eks. aktiesparekonto i banken eller hos en netbank)`}); out.push({k: 'overf:inv:' + x.id, t: `Fast overførsel: <b>${kr(x.monthly)}</b> til ${esc(x.name || 'investeringskontoen')} hver måned`}); }); return; }
     out.push({k: 'opret:' + b.key, t: `Opret kontoen <b>"${b.name}"</b>${b.key === 'forbrug' && salaryOnForbrug() ? ' – eller brug den konto, lønnen allerede går ind på' : ''}${ownPay() ? (b.pots.length ? ' (uden kort – det er opsparing)' : ' (uden kort – I betaler med jeres eget kort og afregner herfra)') : b.card ? (b.key === 'forbrug' ? (twoAdults() ? ' og bestil et fælles kort til den – læg det i Apple Pay hos jer begge' : ' og flyt dit betalingskort, Apple Pay og MobilePay hertil') : ' og bestil et kort til den – læg det i Apple Pay') : b.pots.length ? ' (uden kort – det er opsparing)' : ''}`});
-    if (!(b.key === 'forbrug' && salaryOnForbrug())){ const r = twoAdults() ? (sharePlan().rows.find(x => x.k === b.key) || null) : null;
-      out.push({k: 'overf:' + b.key, t: r ? `Faste overførsler til ${b.name}: <b>${kr(r.a1)}</b> fra ${esc(personName('a1'))}s lønkonto og <b>${kr(r.a2)}</b> fra ${esc(personName('a2'))}s` : `Fast overførsel: <b>${kr(b.amount)}</b> fra ${esc(srcName())} til ${b.name} hver måned`}); }
+    if (twoAdults()){ if (b.key === HUB) standingOrders().filter(t => t.k.startsWith('in:')).forEach(t => out.push({k: 'overf:' + t.k, t: `Fast overførsel: <b>${kr(t.amount)}</b> fra ${t.k === 'in:joint' ? 'jeres lønkonto' : esc(gen(personName(t.k.slice(3)))) + ' lønkonto'} til ${b.name} hver måned`}));
+      else if (b.amount >= 1) out.push({k: 'overf:' + b.key, t: `Fast overførsel: <b>${kr(b.amount)}</b> fra ${esc(envName(HUB))} til ${b.name} hver måned`}); }
+    else if (!(b.key === 'forbrug' && salaryOnForbrug())) out.push({k: 'overf:' + b.key, t: `Fast overførsel: <b>${kr(b.amount)}</b> fra ${esc(srcName())} til ${b.name} hver måned`});
     if (b.fixed.length) out.push({k: 'flyt:' + b.key, t: `Flyt de faste betalinger til ${b.name} (Betalingsservice): ${b.fixed.map(f => esc(f.name)).join(', ')}`});
   });
   return out;
@@ -1670,14 +1688,13 @@ function bankHtml(where){
   <div class="card">
     <p class="tiny muted" style="margin:0 0 6px">Tryk på en linje for at se, hvad den består af.</p>
     <p class="small" style="margin:0 0 8px">Sæt dem op som <b>faste, automatiske overførsler</b> i netbanken – ${transferDay()}. Så flytter pengene sig selv, før du kan nå at bruge dem.</p>
-    ${twoAdults() ? `<table class="plan">${tl.map(t => `<tr class="go" data-act="bank-info" data-k="${t.k}"><td><b>${esc(t.name)}</b> <span class="tiny muted">i alt fra jer begge</span></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
-      <tr><td class="muted small">I alt hver måned</td><td class="r muted small">${kr(sum)}</td></tr></table><p class="tiny muted" style="margin:6px 0 0">Hvem der overfører hvad, står lige herunder.</p>`
+    ${twoAdults() ? `${perPersonPlan()}<h3 style="margin:14px 0 6px">${esc(envName(HUB))} sender videre</h3><table class="plan">${tl.filter(t => t.k !== HUB).map(t => `<tr class="go" data-act="bank-info" data-k="${t.k}"><td>${esc(envName(HUB))} → <b>${esc(t.name)}</b></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}</table>
+      ${tl.some(t => t.k === HUB) ? `<p class="tiny muted" style="margin:6px 0 0">${kr(tl.find(t => t.k === HUB).amount)} bliver på ${esc(envName(HUB))} til de faste regninger. <a href="#" data-act="bank-info" data-k="${HUB}">Se hvilke</a></p>` : ''}`
     : `<table class="plan">${tl.map(t => `<tr class="go" data-act="bank-info" data-k="${t.k}"><td>${esc(srcName())} → <b>${esc(t.name)}</b></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
       <tr><td class="muted small">I alt hver måned</td><td class="r muted small">${kr(sum)}</td></tr></table>`}
     <button class="btn soft small" style="margin-top:10px" data-act="bal-open">✍️ Skriv saldo på kontiene</button>
     ${twoAdults() ? '' : totals().rest >= 1 ? `<p class="tiny muted" style="margin:8px 0 0">Resten, ca. ${kr(Math.round(totals().rest))}, bliver stående på ${esc(srcName())} som luft.</p>` : ''}
   </div>
-  ${twoAdults() ? perPersonPlan() : ''}
   ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på budgetkontoen, så sæt gerne et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
 <!--S4-->  <h2>4. Tjekliste <span class="pill ${done === cl.length ? 'ok' : ''}">${done} af ${cl.length}</span></h2>
   <div class="card">${cl.map(c => `<div class="chk ${S.checklist[c.k] ? 'done' : ''}" data-act="chk" data-k="${c.k}"><div class="box">${S.checklist[c.k] ? '✓' : ''}</div><div class="t small">${c.t}</div></div>`).join('')}</div>
@@ -3439,7 +3456,7 @@ const ACT = {
     else { const it = itemById('smaating'); if (it){ it.on = true; it.amount = Math.round(monthly(it) + Math.floor(t.rest)); it.freq = 'm'; } }
     save(); rerenderKeep(); refreshAvail(); },
   chk: el => { const k = el.dataset.k; S.checklist[k] = !S.checklist[k];
-    if (k.startsWith('overf:')){ const tk = k.slice(6), t = transferList().find(x => x.k === tk); S.bankAck = S.bankAck || {};
+    if (k.startsWith('overf:')){ const tk = k.slice(6), t = standingOrders().find(x => x.k === tk); S.bankAck = S.bankAck || {};
       if (S.checklist[k] && t){ S.bankAck[tk] = t.amount; S.bankAck['_n:' + tk] = t.name; } else { delete S.bankAck[tk]; delete S.bankAck['_n:' + tk]; } }
     save(); rerenderKeep(); },
   'env-rename': el => openEnvRename(el.dataset.k),
@@ -3461,7 +3478,7 @@ const ACT = {
   'pay-mode': el => { const v = el.dataset.v; if ((S.payMode || 'shared') === v) return; S.payMode = v; if (v === 'own') S.payModeSince = Date.now(); save(); if (document.querySelector('.sheet.open [data-act=split-done]')) openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`); else rerenderKeep(); },
   'owed-open': openOwed,
   'owed-done': () => { const me = myPerson(), now = Date.now(); let n = 0; S.entries.forEach(e => { if (unsettled(e) && e.by === me){ e.settled = now; e.mt = now; n++; } }); save(); closeSheet(); rerenderKeep(); toast(n ? 'Afregnet. Godt klaret.' : 'Der var intet at afregne.'); },
-  'split-mode': el => { S.split = {...(S.split || {}), mode: el.dataset.v}; save(); if (document.querySelector('.sheet.open [data-act=split-done]')) openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`); else rerenderKeep(); },
+  'split-mode': el => { const pre = sharePlan(); S.split = {...(S.split || {}), mode: el.dataset.v}; if (el.dataset.v === 'fixed' && !((S.split.a1 || 0) > 0) && pre) S.split.a1 = Math.round(pre.t1 / 100) * 100; save(); if (document.querySelector('#sheetBody [data-act=split-done]') && $('#sheet').classList.contains('show')) openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`); else rerenderKeep(); },
   'plan-set': el => { $('#planAmt').value = el.dataset.v; },
   'plan-next': () => { const P = UI.plan, it = itemById(P.list[P.i]), v = parseAmount($('#planAmt').value); if (!isNaN(v) && v >= 0) { if (v !== it.amount) P.ch[it.id] = Math.round(v); else delete P.ch[it.id]; } P.i++; planStep(); },
   'plan-back': () => { if (UI.plan.i > 0){ UI.plan.i--; planStep(); } },
@@ -3708,7 +3725,7 @@ async function syncNow(){
     c.last = Date.now(); c.err = null; c.seenAt = c.cfgAt;
     try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {}
     if (res.changed){ syncPersons(); applyEnvNames(); if (UI.screen === 'main' && !$('#sheet').classList.contains('show')) render(); }
-    if (res.clash) toast(`Budgettet blev også ændret på ${esc(personName(res.by || 'a2'))}s telefon. Den nyeste ændring er gemt.`);
+    if (res.clash) toast(`Budgettet blev også ændret på ${esc(gen(personName(res.by || 'a2')))} telefon. Den nyeste ændring er gemt.`);
     return true;
   } catch (e) {
     c.err = /Failed to fetch|NetworkError|Load failed/i.test(e.message) ? 'Ingen forbindelse – prøver igen.' : e.message;
@@ -3918,7 +3935,7 @@ function buildDemo(kind){
   });
   S.lastPeriod = cur.key; S.setupDone = true; S.tour = 'pending'; S.features = {level: 3, on: {}};
   S.tagUse = {}; S.entries.forEach(e => { if (!e.tag) return; const g = Object.values(G).find(g => g.item ? g.item === e.item : (g.allTags || []).some(t => t.id === e.tag) && (g.key !== 'tantfjas' || e.acc === 'tantfjas')); if (!g) return; const u = S.tagUse[g.key] = S.tagUse[g.key] || {}; u[e.tag] = (u[e.tag] || 0) + 1; });
-  try { S.bankAck = {}; transferList().forEach(t => { S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; }); } catch (e) {}
+  try { S.bankAck = {}; standingOrders().forEach(t => { S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; }); } catch (e) {}
   S._ackInit = true;
   UI.screen = 'main'; UI.tab = 'hjem';
   save(true);
@@ -3929,7 +3946,7 @@ if (DEMO && !DEMO_JOIN && !S.setupDone) buildDemo(DEMO);
 window.addEventListener('hashchange', () => { if (/^#demo(-par)?$|^#join-[A-Z0-9]{12}-demo$/i.test(location.hash || '')) location.reload(); });
 syncPersons();
 applyEnvNames();
-if (S.setupDone && !S._ackInit){ S.bankAck = S.bankAck || {}; try { transferList().forEach(t => { if (S.checklist['overf:' + t.k]){ S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; } }); if (S.checklist['overf:hverdag'] && S.bankAck.forbrug === undefined){ S.bankAck.forbrug = Math.round(totals().per.hverdag); S.bankAck['_n:forbrug'] = 'Hverdag'; } } catch (e) {} S._ackInit = true; save(); }
+if (S.setupDone && !S._ackInit){ S.bankAck = S.bankAck || {}; try { standingOrders().forEach(t => { if (S.checklist['overf:' + t.k]){ S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; } }); if (S.checklist['overf:hverdag'] && S.bankAck.forbrug === undefined){ S.bankAck.forbrug = Math.round(totals().per.hverdag); S.bankAck['_n:forbrug'] = 'Hverdag'; } } catch (e) {} S._ackInit = true; save(); }
 render();
 checkRollover();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
