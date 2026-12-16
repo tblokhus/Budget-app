@@ -652,6 +652,7 @@ function accBase(a){
 function accStatus(a, pk = curPeriod().key){
   let budget = accBase(a) + ((S.carry[pk] || {})[a] || 0);
   if (pk === curPeriod().key) budget += activeItems().filter(it => isRoll(it) && accOf(it) === a).reduce((x, it) => x + rollCarry(it), 0);
+  budget += activeItems().filter(it => accOf(it) === a).reduce((x, it) => x + topCarry(it, pk), 0);
   let spent = 0;
   for (const e of S.entries){
     if (e.p !== pk) continue;
@@ -1213,6 +1214,14 @@ function modeRow(it){
   return `<div style="grid-column:2" class="small"><div class="muted">Pengene</div><span class="seg" style="display:grid;grid-template-columns:repeat(${opts.length},minmax(0,1fr));padding:2px;margin-top:4px">${opts.map(([v, l]) => `<button class="${m === v ? 'on' : ''}" style="padding:6px 2px;font-size:13px;line-height:1.15;white-space:normal;min-width:0" data-act="item-mode" data-id="${it.id}" data-v="${v}">${l}</button>`).join('')}</span><div class="tiny muted" style="margin-top:3px">${help}</div></div>`;
 }
 const isRoll = it => canRoll(it) && (it.roll !== undefined ? !!it.roll : !!it.person);
+/* "sæt penge ind" på egne lommepenge: frivillige ekstra beløb, kun på ens egen telefon */
+function topCarry(it, pk = curPeriod().key){
+  const tops = S.entries.filter(e => e.type === 'topup' && e.item === it.id);
+  if (!tops.length) return 0;
+  const since = it.rollSince || S.rollSince || S.created || 0;
+  return Math.round(tops.filter(e => e.p === pk || (isRoll(it) && pk === curPeriod().key && e.ts >= since && e.ts < curPeriod().start.getTime())).reduce((x, e) => x + e.amount, 0));
+}
+const itemExtra = (it, pk) => (pk === undefined || pk === curPeriod().key ? rollCarry(it) : 0) + topCarry(it, pk === undefined ? curPeriod().key : pk);
 function rollCarry(it){
   if (!isRoll(it)) return 0;
   const since = it.rollSince || S.rollSince || S.created || Date.now(), cur = curPeriod().key;
@@ -1222,7 +1231,7 @@ function rollCarry(it){
   return Math.round(monthly(it) * (n - 1) - before);
 }
 function postLeft(it, pk = curPeriod().key){
-  const carry = pk === curPeriod().key ? rollCarry(it) : 0, budget = monthly(it) + carry;
+  const carry = (pk === curPeriod().key ? rollCarry(it) : 0) + topCarry(it, pk), budget = monthly(it) + carry;
   const spent = S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === it.id).reduce((x, e) => x + e.amount, 0);
   return {budget, spent, left: Math.round(budget - spent), carry};
 }
@@ -1300,7 +1309,7 @@ async function exportExcel(){
   X.utils.book_append_sheet(wb, wv, 'Overblik');
   /* --- Registreringer --- */
   const er = [['Dato', 'Post', 'Konto', 'Type', 'Beløb', 'Note']];
-  [...S.entries].sort((a, b) => a.ts - b.ts).forEach(e => { const l = entryLabel(e); er.push([iso(new Date(e.ts)), l.t, l.sub, e.type === 'expense' ? 'Udgift' : e.type === 'income' ? 'Penge ind' : 'Flyttet', e.type === 'expense' ? -e.amount : e.amount, e.note || '']); });
+  [...S.entries].sort((a, b) => a.ts - b.ts).forEach(e => { const l = entryLabel(e); er.push([iso(new Date(e.ts)), l.t, l.sub, e.type === 'expense' ? 'Udgift' : e.type === 'income' || e.type === 'topup' ? 'Penge ind' : 'Flyttet', e.type === 'expense' ? -e.amount : e.amount, e.note || '']); });
   const we = X.utils.aoa_to_sheet(er); we['!cols'] = [{wch: 11}, {wch: 30}, {wch: 18}, {wch: 10}, {wch: 10}, {wch: 30}];
   X.utils.book_append_sheet(wb, we, 'Registreringer');
   X.writeFile(wb, `Mit budget ${iso(new Date())}.xlsx`);
@@ -1781,7 +1790,7 @@ function postsFor(pk, withFun){
   const sum = l => l.reduce((s, e) => s + e.amount, 0);
   const rows = postGroups(withFun).map(g => {
     const list = ex.filter(e => g.items.includes(e.item) || (g.key === 'tantfjas' && e.acc === 'tantfjas'));
-    const budget = g.items.reduce((s, id) => s + monthly(itemById(id)) + (pk === curPeriod().key ? rollCarry(itemById(id)) : 0), 0);
+    const budget = g.items.reduce((s, id) => s + monthly(itemById(id)) + (pk === curPeriod().key ? rollCarry(itemById(id)) : 0) + topCarry(itemById(id), pk), 0);
     return {...g, acc: g.key === 'tantfjas' ? 'tantfjas' : accOf(itemById(g.items[0])), budget, list, spent: sum(list)};
   });
   const counted = new Set(rows.flatMap(r => r.list.map(e => e.id)));
@@ -2234,7 +2243,7 @@ function openEst(){
 }
 function vAccount(){
   const a = ACC[UI.accId] || ACC.hverdag, s = accStatus(a.id), pk = curPeriod().key;
-  const list = S.entries.filter(e => e.p === pk && ((e.type === 'expense' && e.acc === a.id) || (e.type === 'income' && e.to === a.id) || (e.type === 'move' && (e.to === a.id || e.from === a.id)))).sort((x, y) => y.ts - x.ts);
+  const list = S.entries.filter(e => e.p === pk && ((e.type === 'expense' && e.acc === a.id) || (e.type === 'income' && e.to === a.id) || (e.type === 'topup' && e.acc === a.id) || (e.type === 'move' && (e.to === a.id || e.from === a.id)))).sort((x, y) => y.ts - x.ts);
   const by = {};
   list.filter(e => e.type === 'expense').forEach(e => { const l = entryLabel(e); (by[l.t] = by[l.t] || {ic: l.ic, sum: 0}).sum += e.amount; });
   const rows = Object.entries(by).sort((x, y) => y[1].sum - x[1].sum), max = rows.length ? rows[0][1].sum : 1;
@@ -2261,7 +2270,8 @@ function openGroup(k, chip){
   else if (G.item){ const pl = postLeft(itemById(G.item)), l = pl.left; head = `${l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'}${pl.carry ? ` · ${pl.carry > 0 ? 'inkl. ' + kr(pl.carry) + ' gemt' : kr(-pl.carry) + ' trukket'} fra før` : ' denne måned'}`; }
   const use = (S.tagUse || {})[k] || {}, top = G.tags.filter(t => use[t.id] > 0).sort((a, b) => use[b.id] - use[a.id])[0];
   UI.chip = chip && G.tags.some(t => t.id === chip) ? chip : top ? top.id : (G.tags.some(t => t.id === G.def) ? G.def : null); UI.grp = k; UI.nocatAsk = false;
-  openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${head}</div></div></div>
+  const gIt = G.item ? itemById(G.item) : null, canTop = gIt && (gIt.person === 'a1' || gIt.person === 'a2');
+  openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${head}${canTop ? ` · <button class="btn link small" style="padding:0" data-act="topup-open" data-id="${gIt.id}">＋ Sæt penge ind</button>` : ''}</div></div></div>
     <input id="amt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
     ${G.simple ? `<p class="small muted" style="margin:10px 0 0">${G.hint}</p>` : `<div class="chips ${G.tags.length > 5 ? 'scroll2' : ''}" id="chips">${chipsHtml(G)}</div>
     <p class="tiny muted" id="catHint" style="margin:4px 0 0"></p>`}
@@ -2435,6 +2445,7 @@ function periodKeys(){
 }
 function entryLabel(e){
   if (e.type === 'expense'){ const it = itemById(e.item); return {ic: e.ic || it?.ic || ACC[e.acc]?.icon || '•', t: e.label || itemFull(it) || 'Udgift', sub: ACC[e.acc]?.name || ''}; }
+  if (e.type === 'topup'){ const it = itemById(e.item); return {ic: '💚', t: 'Sat ind', sub: it ? itemFull(it) : ''}; }
   if (e.type === 'income'){ const t = e.to.startsWith('dream:') ? dreamById(e.to.slice(6))?.name : ACC[e.to]?.name; return {ic: '💚', t: e.note || 'Penge ind', sub: 'Til ' + (t || '')}; }
   const nm = x => x.startsWith('dream:') ? (dreamById(x.slice(6))?.name || 'Drøm') : (ACC[x]?.name || x);
   return {ic: '↔️', t: 'Flyttet', sub: `${nm(e.from)} → ${nm(e.to)}`};
@@ -3330,6 +3341,17 @@ const ACT = {
   'est-open': openEst, 'est-done': () => { closeSheet(); rerenderKeep(); },
   'est-ok': el => { if (el.dataset.inc){ const l = S.income.find(i => i.id === el.dataset.id); if (l) l.est = false; } else { const it = itemById(el.dataset.id); if (it) it.touched = true; } save(); openEst(); },
   'copy-join': el => copyText(el.dataset.c),
+  'topup-open': el => { const it = itemById(el.dataset.id); if (!it) return; UI.topBack = UI.grp;
+    openSheet(`<div class="sh"><span class="ic">💚</span><div><b>Sæt penge ind</b><div class="small muted">på ${esc(itemFull(it))}</div></div></div>
+      <input id="tpAmt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
+      <input id="tpNote" placeholder="F.eks. resten af lønnen eller en bonus" style="margin-top:10px" enterkeyhint="done">
+      <p class="tiny muted">Beløbet lægges oven i det, der er tilbage. Det er frivilligt${twoAdults() ? ', privat og bliver kun på din telefon' : ''} og ændrer ikke budgettet.</p>
+      <div class="btns"><button class="btn ghost" data-act="topup-back">Annullér</button><button class="btn" data-act="topup-save" data-id="${it.id}">Sæt ind</button></div>`);
+    setTimeout(() => { const i = $('#tpAmt'); if (i) i.focus(); }, 50); },
+  'topup-back': () => { if (UI.topBack) openGroup(UI.topBack); else closeSheet(); },
+  'topup-save': el => { const it = itemById(el.dataset.id), a = parseAmount($('#tpAmt').value); if (!it) return; if (!(a > 0)){ $('#tpAmt').focus(); return; }
+    const now = Date.now(); S.entries.push({id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'topup', item: it.id, acc: accOf(it), amount: a, note: $('#tpNote').value.trim()});
+    save(); closeSheet(); rerenderKeep(); toast(`${kr(a)} er sat ind. ${esc(itemFull(it))}: ${kr(postLeft(it).left)} tilbage.`); },
   'demo-open': () => openSheet(`<h3>👀 Se et eksempel</h3><p class="small muted">Et færdigt budget med tre måneders køb, så du kan trykke rundt i det hele. Det ligger for sig selv – dine egne tal bliver ikke rørt.</p>
     <button class="btn mt" data-act="demo-start" data-v="single">👤 Enlig med et barn</button><p class="tiny muted center" style="margin:4px 0 0">Sofie og Emil på 9 år</p>
     <button class="btn mt" data-act="demo-start" data-v="par">👥 Par med et barn</button><p class="tiny muted center" style="margin:4px 0 0">Anna og Mads med Ida – kan deles mellem to telefoner</p>
