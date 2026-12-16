@@ -3457,7 +3457,7 @@ const ACT = {
   'tour-next': () => { UI.tourI++; showTourStep(); }, 'tour-skip': endTour, 'tour-again': () => { S.tour = 'pending'; save(); startTour(); },
   'tip-ok': el => { S.tips = {...(S.tips || {}), [el.dataset.k]: true}; save(); rerenderKeep(); },
   'new-month': newMonth, 'new-month-go': newMonthGo,
-  'hh-join-open': () => openJoin(), 'hh-join-name': el => joinAskName(el.dataset.p), 'hh-newcode': syncNewCode,
+  'hh-join-open': () => openJoin(), 'hh-join-name': el => joinAskName(el.dataset.p), 'hh-newcode': () => { if (S.sync && S.sync.owner) syncNewCode(); },
   'hh-fetch-back': () => { const J = UI.join; if (J) openJoin(J.code); }, 'hh-invite': shareInvite,
   'split-edit': () => openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`),
   'split-done': () => { closeSheet(); rerenderKeep(); },
@@ -3860,15 +3860,15 @@ function vHousehold(){
     <div class="card"><div class="between"><span class="small muted">Husstandskode</span><button class="btn link small" style="padding:0" data-act="hh-copy">Kopiér</button></div>
       <div style="font-size:24px;font-weight:700;letter-spacing:.08em;margin:4px 0">${esc(normCode(c.code).replace(/(.{4})(?=.)/g, '$1-'))}</div>
       <button class="btn mt" data-act="hh-invite">📨 Send invitation</button>
-      <p class="tiny muted" style="margin:8px 0 0">Send linket på sms eller beskeder. Din partner åbner det, vælger sit navn – og har budgettet. Hun skal ikke lave sit eget. Hold koden for jer selv.</p></div>
+      <p class="tiny muted" style="margin:8px 0 0">Send linket på sms eller beskeder. Din partner åbner det, vælger sit navn – og har budgettet uden at lave sit eget. På iPhone: læg appen på hjemmeskærmen først, og skriv koden i appen. Hold koden for jer selv.</p></div>
     <div class="card"><div class="between small"><span>Denne telefon tilhører</span><b>${esc(personName(c.me))}</b></div>
       <div class="between small" style="margin-top:6px"><span>Sidst synkroniseret</span><span>${ago(c.last)}</span></div>
       ${c.err ? `<p class="tiny" style="color:var(--warm);margin:6px 0 0">${esc(c.err)}</p>` : ''}
       <button class="btn soft small" style="margin-top:10px" data-act="hh-sync">Synkronisér nu</button></div>
     ${c.owner ? `<div class="card"><div class="between"><div class="small"><b>Kun jeg kan ændre budgettet</b><div class="tiny muted">Den anden kan stadig skrive køb ind</div></div>${rowToggle('hh-lock', 'x', !!(S.lock && S.lock.on))}</div></div>`
       : (syncLocked() ? `<div class="card soft small"><p style="margin:0">🔒 Budgettet styres af ${esc(personName(S.lock.by))}. Du kan skrive køb ind, men ikke ændre budgettet.</p></div>` : '')}
-    <button class="btn ghost mt" data-act="hh-newcode">🔑 Lav ny kode</button>
-    <p class="tiny muted center" style="margin:4px 0 0">Hvis koden er havnet de forkerte steder – den gamle holder op med at virke.</p>
+    ${S.sync.owner ? `<button class="btn ghost mt" data-act="hh-newcode">🔑 Lav ny kode</button>
+    <p class="tiny muted center" style="margin:4px 0 0">Hvis koden er havnet de forkerte steder – den gamle holder op med at virke.</p>` : ''}
     <button class="btn ghost mt" data-act="hh-leave">Stop med at dele på denne telefon</button>`;
 }
 /* ---------- demo-data ---------- */
