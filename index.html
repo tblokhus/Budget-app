@@ -2378,7 +2378,7 @@ function vMore(){
   const c = S.backup.cloud;
   return `
   <h1>Mere</h1>
-  ${twoAdults() && !S.sync ? `<button class="card soft between" style="width:100%;cursor:pointer;border:0;font:inherit;color:inherit;text-align:left" data-act="tab" data-tab="husstand"><span>👥 <b>Del budgettet med ${esc(personName('a2'))}</b><span class="tiny muted" style="display:block">Så har I det samme budget på begge telefoner</span></span><b>›</b></button>` : ''}
+  ${twoAdults() && !S.sync ? `<button class="card soft between" style="width:100%;cursor:pointer;border:0;font:inherit;color:inherit;text-align:left" data-act="tab" data-tab="husstand"><span>👥 <b>Del budgettet med ${S.household.partnerName ? esc(S.household.partnerName) : 'din partner'}</b><span class="tiny muted" style="display:block">Så har I det samme budget på begge telefoner</span></span><b>›</b></button>` : ''}
   <h2 style="margin-top:14px">Budget</h2>
   <div class="card">
     <div class="li" data-act="edit-open"><div class="ic">✏️</div><div class="grow">Ret budgettet<div class="tiny muted">Indtægter, poster, konti og drømme</div></div>›</div>
@@ -3321,7 +3321,8 @@ const ACT = {
   'hh-create': syncCreate, 'hh-fetch': syncJoinFetch, 'hh-join': el => syncJoin(el.dataset.p), 'hh-leave': syncLeave,
   'hh-sync': async () => { toast('Synkroniserer …'); const ok = await syncNow(); toast(ok ? 'Synkroniseret.' : (S.sync.err || 'Det lykkedes ikke.')); rerenderKeep(); },
   'hh-copy': () => copyText(S.sync.code),
-  'hh-join-open': () => openJoin(), 'hh-invite': shareInvite,
+  'hh-join-open': () => openJoin(), 'hh-join-name': el => joinAskName(el.dataset.p), 'hh-newcode': syncNewCode,
+  'hh-fetch-back': () => { const J = UI.join; if (J) openJoin(J.code); }, 'hh-invite': shareInvite,
   'split-edit': () => openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`),
   'split-done': () => { closeSheet(); rerenderKeep(); },
   'ca-priv': el => { const pv = el.dataset.v === '1'; $('#caPriv').value = pv ? '1' : '0'; el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el));
@@ -3519,10 +3520,11 @@ async function syncNow(){
     const r = await fetch('api/backup/' + k.id, {cache: 'no-store'});
     let R = null;
     if (r.ok) R = await decryptBlob(k.key, await r.text());
+    else if (r.status === 404 && c.last){ c.err = 'Husstandskoden er skiftet eller slettet. Bed om en ny invitation – eller stop delingen.'; c.dead = true; try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} return false; }
     else if (r.status !== 404) throw new Error(r.status === 405 ? 'Synkronisering er ikke sat op i Cloudflare.' : 'Kunne ikke hente (' + r.status + ').');
     if (R && R.v !== 2) throw new Error('Koden hører til en backup, ikke en husstand.');
     const res = mergeShared(R);
-    const body = await encryptObj(k.key, {v: 2, cfgAt: c.cfgAt || Date.now(), cfg: sharedCfg(), entries: S.entries.filter(e => !isPrivateEntry(e)), gone: c.gone || {}, by: c.me, names: {a1: personName('a1'), a2: personName('a2')}});
+    const body = await encryptObj(k.key, {v: 2, cfgAt: c.cfgAt || Date.now(), cfg: sharedCfg(), entries: S.entries.filter(e => !isPrivateEntry(e)), gone: c.gone || {}, by: c.me, names: {a1: personName('a1'), a2: personName('a2')}, named: {a1: !!firstName(S.name), a2: !!S.household.partnerName}});
     const w = await fetch('api/backup/' + k.id, {method: 'PUT', headers: {'content-type': 'application/json', 'x-write-token': k.token}, body});
     if (!w.ok) throw new Error('Kunne ikke gemme (' + w.status + ').');
     c.last = Date.now(); c.err = null; c.seenAt = c.cfgAt;
@@ -3551,18 +3553,25 @@ async function syncJoinFetch(){
     const R = await decryptBlob(k.key, await r.text()); if (R.v !== 2) throw new Error('Koden hører til en backup, ikke en husstand.');
     UI.join = {code, R};
     openSheet(`<h3>Hvem er du?</h3><p class="small muted">Så viser appen dine egne lommepenge på denne telefon.</p>
-      <div class="btns" style="flex-direction:column">${['a1', 'a2'].map(p => `<button class="btn ${p === 'a2' ? '' : 'ghost'}" data-act="hh-join" data-p="${p}">${esc((R.names || {})[p] || (p === 'a1' ? 'Voksen 1' : 'Voksen 2'))}</button>`).join('')}</div>
+      <div class="btns" style="flex-direction:column">${['a1', 'a2'].map(p => { const named = !R.named || R.named[p]; return `<button class="btn ${p === 'a2' ? '' : 'ghost'}" data-act="${named ? 'hh-join' : 'hh-join-name'}" data-p="${p}">${named ? esc((R.names || {})[p]) : (p === 'a1' ? 'Den, der lavede budgettet' : 'Mig – den anden voksne')}</button>`; }).join('')}</div>
       ${S.setupDone ? '<div class="card amber small" style="margin-top:12px"><p style="margin:0">Budgettet på denne telefon bliver erstattet af husstandens. Tag en backup først, hvis du vil gemme det.</p></div>' : ''}`);
   } catch (e) { toast(e.message.startsWith('Fandt') || e.message.startsWith('Kunne') || e.message.startsWith('Koden') ? e.message : 'Forkert kode eller ingen forbindelse.'); if (btn){ btn.disabled = false; btn.textContent = 'Hent husstanden'; } }
 }
+function joinAskName(p){
+  openSheet(`<h3>Hvad hedder du?</h3><p class="small muted">Så kan appen skrive dit navn på dine lommepenge og i bankplanen – hos jer begge.</p>
+    <input id="hhName" placeholder="Dit fornavn" autocomplete="given-name" maxlength="30">
+    <div class="btns"><button class="btn ghost" data-act="hh-fetch-back">Tilbage</button><button class="btn" data-act="hh-join" data-p="${p}">Fortsæt</button></div>`);
+  setTimeout(() => { const i = $('#hhName'); if (i) i.focus(); }, 50);
+}
 function syncJoin(p){
-  const J = UI.join; if (!J) return; const R = J.R;
+  const J = UI.join; if (!J) return; const R = J.R, nm = (($('#hhName') || {}).value || '').trim();
   Object.keys(S).forEach(k => { if (!SYNC_LOCAL.includes(k)) delete S[k]; });
   Object.assign(S, migrate({...R.cfg, entries: R.entries, setupDone: true, _env2: true, _res1: true, _res2: true, _res3: true, _kid1: true, _roll1: true}));
   Object.keys(R.cfg).forEach(k => { S[k] = R.cfg[k]; });
   S.entries = R.entries; S.setupDone = true; S.lastPeriod = S.lastPeriod || curPeriod().key;
   S.sync = {code: J.code, me: p, owner: false, cfgAt: R.cfgAt, seenAt: R.cfgAt, known: R.entries.map(e => e.id), gone: R.gone || {}};
-  S.sync.hash = cfgHash(); UI.join = null; save(true); syncPersons(); applyEnvNames();
+  if (nm){ if (p === 'a2') S.household.partnerName = nm; else S.name = nm; }
+  S.sync.hash = nm ? '' : cfgHash(); UI.join = null; save(); syncPersons(); applyEnvNames();
   closeSheet(); UI.screen = 'main'; UI.tab = 'hjem'; render(); toast(`Velkommen, ${esc(personName(p))}. I deler nu budgettet.`); syncNow();
 }
 function openJoin(code = ''){
@@ -3577,6 +3586,14 @@ async function shareInvite(){
   const t = `Hej! Jeg har lavet vores budget i Mit budget. Åbn linket, så har du det også på din telefon:\n${inviteLink()}\n\n(Koden er ${S.sync.code}, hvis linket ikke virker.)`;
   try { if (navigator.share){ await navigator.share({text: t}); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   copyText(t);
+}
+function syncNewCode(){
+  askConfirm('Lav en ny husstandskode? Den gamle holder op med at virke med det samme – også på den andens telefon. Bagefter sender du en ny invitation til den, der skal være med.', 'Lav ny kode', async () => {
+    const old = S.sync.code;
+    try { const k = await deriveKeys(old); await fetch('api/backup/' + k.id, {method: 'DELETE', headers: {'x-write-token': k.token}}); } catch (e) {}
+    S.sync = {...S.sync, code: newHouseCode(), last: null, err: null, dead: false, known: [], gone: {}, owner: true}; save(true);
+    const ok = await syncNow(); rerenderKeep(); toast(ok ? 'Ny kode lavet. Send en ny invitation.' : 'Ny kode lavet, men kunne ikke synkronisere endnu.');
+  });
 }
 function syncLeave(){
   askConfirm('Stop med at dele budgettet på denne telefon? Tallene bliver liggende her, men opdateres ikke længere.', 'Stop deling', () => { S.sync = null; save(true); rerenderKeep(); toast('Delingen er stoppet på denne telefon.'); });
@@ -3602,6 +3619,8 @@ function vHousehold(){
       <button class="btn soft small" style="margin-top:10px" data-act="hh-sync">Synkronisér nu</button></div>
     ${c.owner ? `<div class="card"><div class="between"><div class="small"><b>Kun jeg kan ændre budgettet</b><div class="tiny muted">Den anden kan stadig skrive køb ind</div></div>${rowToggle('hh-lock', 'x', !!(S.lock && S.lock.on))}</div></div>`
       : (syncLocked() ? `<div class="card soft small"><p style="margin:0">🔒 Budgettet styres af ${esc(personName(S.lock.by))}. Du kan skrive køb ind, men ikke ændre budgettet.</p></div>` : '')}
+    <button class="btn ghost mt" data-act="hh-newcode">🔑 Lav ny kode</button>
+    <p class="tiny muted center" style="margin:4px 0 0">Hvis koden er havnet de forkerte steder – den gamle holder op med at virke.</p>
     <button class="btn ghost mt" data-act="hh-leave">Stop med at dele på denne telefon</button>`;
 }
 /* ---------- start ---------- */
