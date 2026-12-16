@@ -203,6 +203,9 @@ tr.go td:first-child:after{content:' ›';color:var(--muted)}
 .srow{padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
 .srow:first-child{border-top:0}
 .bar.thin{height:6px;margin-top:6px}
+#tour{position:fixed;inset:0;z-index:80}
+.tour-hole{position:fixed;border-radius:18px;box-shadow:0 0 0 9999px rgba(20,24,22,.62);pointer-events:none;transition:all .25s}
+.tour-card{position:fixed;left:16px;right:16px;max-width:460px;margin:0 auto;background:var(--card,#fff);color:var(--ink);border-radius:18px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 details.fold{margin-top:16px;border-top:1px solid var(--line);padding-top:4px}
 details.fold>summary{cursor:pointer;font-weight:700;font-size:17px;padding:10px 0;list-style:none;display:flex;align-items:center;gap:8px}
 details.fold>summary::-webkit-details-marker{display:none}
@@ -613,7 +616,7 @@ function paydayIn(y, m){
   while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
   return d;
 }
-function periodFor(date){
+function naturalPeriod(date){
   const t = sod(date);
   let y = t.getFullYear(), m = t.getMonth();
   let start = paydayIn(y, m);
@@ -621,6 +624,14 @@ function periodFor(date){
   let ny = y, nm = m + 1; if (nm > 11){ nm = 0; ny++; }
   const end = paydayIn(ny, nm);
   return {start, end, key: iso(start)};
+}
+function periodFor(date){
+  const t = sod(date), p = naturalPeriod(t), ov = (S.payStarts || []).map(fromIso).sort((a, b) => a - b);
+  const inP = ov.filter(o => o > p.start && o < p.end);
+  if (inP.length){ const before = inP.filter(o => o <= t); if (before.length){ const o = before[before.length - 1], nx = inP.find(x => x > o); return {start: o, end: nx || naturalPeriod(p.end).end, key: iso(o)}; } return {start: p.start, end: inP[0], key: p.key}; }
+  const prev = naturalPeriod(new Date(p.start - DAY)), inPrev = ov.filter(o => o > prev.start && o < prev.end);
+  if (inPrev.length){ const o = inPrev[inPrev.length - 1]; return {start: o, end: p.end, key: iso(o)}; }
+  return p;
 }
 const curPeriod = () => periodFor(new Date());
 const daysLeft = p => Math.max(1, Math.round((p.end - sod(new Date())) / DAY));
@@ -1936,7 +1947,7 @@ function vReport(){
   const live = k === curPeriod().key, p = periodFor(fromIso(k));
   UI.postPk = k; UI.postBack = 'rapport';
   return `${back()}
-  <h1>Månedsrapport</h1>
+  <h1>Månedsrapport</h1>${tipHtml('rapport')}
   <select data-ch="rep-period" style="margin:6px 0 10px">${keys.map(x => { const q = periodFor(fromIso(x)); return `<option value="${x}" ${x === k ? 'selected' : ''}>${fmtDate(q.start)} – ${fmtDate(new Date(q.end - DAY))}${x === curPeriod().key ? ' (indtil nu)' : ''}</option>`; }).join('')}</select>
   ${reportHtml(monthReport(k), live)}
   ${feat('plan') ? insightsHtml() : ''}`;
@@ -2092,7 +2103,7 @@ function vHome(){
   const pick = C.find(x => x[1]);
   const slot = pick ? {pos: pick[3] || 'top', html: pick[2]()} : {pos: '', html: ''};
   return `
-  <div class="between" style="margin-bottom:4px"><h1 style="font-size:25px;margin:0">Hej${S.sync && S.sync.me === 'a2' ? ' ' + esc(personName('a2')) : S.name ? ' ' + esc(firstName(S.name)) : ''}</h1><span class="pill" style="white-space:nowrap">${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til løn</span></div>
+  <div class="between" style="margin-bottom:4px"><h1 style="font-size:25px;margin:0">Hej${S.sync && S.sync.me === 'a2' ? ' ' + esc(personName('a2')) : S.name ? ' ' + esc(firstName(S.name)) : ''}</h1><button class="pill" style="white-space:nowrap;border:0;font:inherit;cursor:pointer" data-act="new-month">${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til løn</button></div>
   <div class="hero">
     ${d.st.budget > 0 ? `<div class="lbl">Du kan bruge cirka</div><div class="big">${kr(Math.max(0, d.perDay))}</div><div class="msg">om dagen på fornøjelser · ${esc(shortMsg(d))}</div>`
       : `<div class="lbl">Tilbage til løn</div>`}
@@ -2133,7 +2144,7 @@ function vOverview(){
   const accs = varAccounts().filter(a => a.id !== 'tantfjas' || !funUnused());
   const dreams = [...realDreams(), buffer()].filter(Boolean);
   return `
-  <h1>Overblik</h1>
+  <h1>Overblik</h1>${tipHtml('overblik')}
   ${gapBanner()}${estBanner()}
   <p class="hello" style="margin-bottom:10px">${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage til løn</p>
   ${feat('bank') ? envelopesHtml() : ''}
@@ -2390,6 +2401,7 @@ function vMore(){
   ${twoAdults() && !S.sync ? `<button class="card soft between" style="width:100%;cursor:pointer;border:0;font:inherit;color:inherit;text-align:left" data-act="tab" data-tab="husstand"><span>👥 <b>Del budgettet med ${S.household.partnerName ? esc(S.household.partnerName) : 'din partner'}</b><span class="tiny muted" style="display:block">Så har I det samme budget på begge telefoner</span></span><b>›</b></button>` : ''}
   <h2 style="margin-top:14px">Budget</h2>
   <div class="card">
+    <div class="li" data-act="new-month"><div class="ic">💰</div><div class="grow">Lønnen er kommet<div class="tiny muted">Start en ny budgetmåned i dag, hvis lønnen kommer tidligt</div></div>›</div>
     <div class="li" data-act="edit-open"><div class="ic">✏️</div><div class="grow">Ret budgettet<div class="tiny muted">Indtægter, poster, konti og drømme</div></div>›</div>
     ${feat('bank') || feat('recon') || feat('check') ? `<div class="li" data-act="tab" data-tab="bank"><div class="ic">🏦</div><div class="grow">Bank${transferChanges().length ? ' <span class="pill warn">ret overførsler</span>' : reconDue().length ? ' <span class="pill warn">afstem</span>' : ''}<div class="tiny muted">${feat('bank') ? 'Hvad der skal overføres – og passer det med banken?' : 'Passer det med banken?'}</div></div>›</div>` : ''}
     ${feat('report') ? `<div class="li" data-act="tab" data-tab="rapport"><div class="ic">📊</div><div class="grow">Månedsrapport<div class="tiny muted">Statistik og feedback for hver måned</div></div>›</div>` : ''}
@@ -2406,6 +2418,7 @@ function vMore(){
   <h2 style="margin-top:14px">Indstillinger</h2>
   <div class="card">
     <div class="li" data-act="tab" data-tab="funk"><div class="ic">${LEVELS[(S.features || {}).level || 1].ic}</div><div class="grow">Funktioner<div class="tiny muted">${LEVELS[(S.features || {}).level || 1].name} · slå mere til, når du er klar</div></div>›</div>
+    <div class="li" data-act="tour-again"><div class="ic">🧭</div><div class="grow">Vis rundvisningen igen<div class="tiny muted">En kort tur rundt i appen</div></div>›</div>
     <div class="li" data-act="tab" data-tab="paamind"><div class="ic">🔔</div><div class="grow">Daglig påmindelse<div class="tiny muted">Sådan sætter du den op på iPhone</div></div>›</div>
   </div>
   <div class="card">
@@ -2422,12 +2435,12 @@ function reconSummary(){
     <p class="tiny muted" style="margin:6px 0 0">Tallet er det, appen regner med står på kontoen. Afstem, så fanger du glemte køb.</p></div>`;
 }
 function vBankMain(){
-  const full = feat('bank'), h = bankHtml('bank'), part = k => { const i = h.indexOf('<!--' + k + '-->'); if (i < 0) return ''; const j = h.indexOf('<!--S', i + 5); return h.slice(i, j < 0 ? h.length : j); };
+  const tip = tipHtml('bank'), full = feat('bank'), h = bankHtml('bank'), part = k => { const i = h.indexOf('<!--' + k + '-->'); if (i < 0) return ''; const j = h.indexOf('<!--S', i + 5); return h.slice(i, j < 0 ? h.length : j); };
   const pre = h.slice(0, h.indexOf('<!--S1-->')), cl = checklist(), done = cl.filter(c => S.checklist[c.k]).length;
   const s3 = part('S3').replace('<h2>3. Faste overførsler hver måned</h2>', '<h2>Overfør hver måned</h2>');
   const s4 = part('S4').replace(/<h2>4\. Tjekliste[\s\S]*?<\/h2>/, '');
   const rc = vRecon(), ri = rc.indexOf('<h2>Påmindelser</h2>'), reminders = ri >= 0 ? rc.slice(ri).replace('<h2>Påmindelser</h2>', '<h2>Påmindelser om afstemning</h2>') : '';
-  return `${back()}<h1>Bank</h1>
+  return `${back()}<h1>Bank</h1>${tip}
   ${full ? pre + s3 : ''}
   ${feat('recon') || feat('check') || full ? reconSummary() : ''}
   ${full && done < cl.length ? `<details class="fold" data-f="start" ${(UI.folds || {}).start ? 'open' : ''}><summary>Kom i gang i banken <span class="pill">${done} af ${cl.length}</span></summary>${s4}</details>` : ''}
@@ -2785,7 +2798,7 @@ function openSheet(html, locked = false){
   sheetLocked = locked;
   $('#ov').classList.add('show'); $('#sheet').classList.add('show');
 }
-function closeSheet(){ $('#ov').classList.remove('show'); $('#sheet').classList.remove('show'); sheetLocked = false; }
+function closeSheet(){ $('#ov').classList.remove('show'); $('#sheet').classList.remove('show'); sheetLocked = false; if (S.tour === 'pending' && UI.screen === 'main' && UI.tab === 'hjem') setTimeout(() => { if (S.tour === 'pending' && !$('#sheet').classList.contains('show')) startTour(); }, 450); }
 $('#ov').addEventListener('click', () => { if (!sheetLocked) closeSheet(); });
 let toastTimer;
 function toast(msg, action, ms = 4200){
@@ -2939,6 +2952,7 @@ function checkRollover(){
   const cur = curPeriod().key;
   if (!S.lastPeriod || S.lastPeriod > cur){ S.lastPeriod = cur; save(); return; }
   if (S.lastPeriod === cur) return;
+  if (S.sync && !S.sync.owner){ if (S.sync.rollNote !== cur){ S.sync.rollNote = cur; try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} toast(`Ny budgetmåned. ${esc(personName(S.sync.me === 'a1' ? 'a2' : 'a1'))} afslutter den gamle måned – så kommer rapporten her også.`, null, 6000); } return; }
   openClose(S.lastPeriod, cur);
 }
 function periodsBetween(oldKey, curKey){
@@ -3279,7 +3293,7 @@ const ACT = {
   fav: el => { const it = itemById(el.dataset.id); it.fav = !it.fav; save(); const q = ($('#pkSearch') || {}).value || ''; $('#sheetBody').innerHTML = moreSheet(); const i = $('#pkSearch'); if (i && q){ i.value = q; filterPick(q); } rerenderKeep(); },
   'goto-step': el => { if (curStep() === 'husstand') applyHousehold(); S.step = Number(el.dataset.i); save(); render(); },
   finish: () => {
-    S.setupDone = true; S.lastPeriod = curPeriod().key; save();
+    S.setupDone = true; S.lastPeriod = curPeriod().key; S.tour = 'pending'; save();
     UI.screen = 'main'; UI.tab = 'hjem'; render();
     openStart();
   },
@@ -3345,6 +3359,9 @@ const ACT = {
   'hh-create': syncCreate, 'hh-fetch': syncJoinFetch, 'hh-join': el => syncJoin(el.dataset.p), 'hh-leave': syncLeave,
   'hh-sync': async () => { toast('Synkroniserer …'); const ok = await syncNow(); toast(ok ? 'Synkroniseret.' : (S.sync.err || 'Det lykkedes ikke.')); rerenderKeep(); },
   'hh-copy': () => copyText(S.sync.code),
+  'tour-next': () => { UI.tourI++; showTourStep(); }, 'tour-skip': endTour, 'tour-again': () => { S.tour = 'pending'; save(); startTour(); },
+  'tip-ok': el => { S.tips = {...(S.tips || {}), [el.dataset.k]: true}; save(); rerenderKeep(); },
+  'new-month': newMonth, 'new-month-go': newMonthGo,
   'hh-join-open': () => openJoin(), 'hh-join-name': el => joinAskName(el.dataset.p), 'hh-newcode': syncNewCode,
   'hh-fetch-back': () => { const J = UI.join; if (J) openJoin(J.code); }, 'hh-invite': shareInvite,
   'split-edit': () => openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`),
@@ -3378,7 +3395,7 @@ const ACT = {
   'item-save': el => { const it = itemById(el.dataset.id), on = el.dataset.v === '1'; if (!it || isReserve(it) === on) return;
     it.save = on; if (on){ it.saveSince = Date.now(); it.saveStart = 0; } else { delete it.saveSince; delete it.saveStart; }
     save(); rerenderKeep(); toast(on ? `${esc(it.name)} lægges nu til side hver måned.` : `${esc(it.name)} tæller nu med i de daglige penge.`); }, 'env-open': el => openEnv(el.dataset.k),
-  'feat-level': el => { S.features = {level: Number(el.dataset.v), on: {}}; save(); rerenderKeep(); toast(`${LEVELS[S.features.level].ic} ${LEVELS[S.features.level].name} er slået til.`); },
+  'feat-level': el => { const from = (S.features || {}).level || 1; S.features = {level: Number(el.dataset.v), on: {}}; if (S.features.level > from) setTimeout(() => levelUpSheet(from, S.features.level), 300); save(); rerenderKeep(); toast(`${LEVELS[S.features.level].ic} ${LEVELS[S.features.level].name} er slået til.`); },
   'nudge-yes': el => { const k = el.dataset.k; S.features = S.features || {level: 1, on: {}}; if (k === 'full') S.features = {level: 3, on: {}}; else S.features.on = {...(S.features.on || {}), [k]: true}; save();
     const go = {bank: 'bank', report: 'rapport'}[k]; if (go){ UI.tab = go; render(); window.scrollTo(0, 0); } else rerenderKeep(); toast('Slået til. Du kan altid ændre det under Mere → Funktioner.'); },
   'snooze': el => { S.snooze = {...(S.snooze || {}), [el.dataset.k]: Date.now() + Number(el.dataset.d || 7) * DAY}; save(); rerenderKeep(); },
@@ -3495,8 +3512,55 @@ document.addEventListener('visibilitychange', () => {
   else if (S.backup.cloud && cloudTimer){ clearTimeout(cloudTimer); cloudPush(); }
 });
 
+/* ---------- rundvisning og tips ---------- */
+function tourSteps(){
+  const st = [
+    {sel: '.hero', t: 'Tilbage til løn', d: 'Her kan du se, hvad der er tilbage, til lønnen kommer. Den lille streg viser, hvor langt du er i måneden – er bjælken kortere, ligger du godt.'},
+    {sel: '.qgrid', t: 'Når du har brugt penge', d: 'Tryk på en knap, skriv beløbet og tryk Gem. Det tager 5 sekunder. Vælg gerne hvad det var – så kan du senere se, hvor pengene går hen.'},
+    {sel: '.qbtn.more', t: 'Alt det andet', d: 'Tandlæge, gaver, Diverse og alle andre poster finder du her. Der er også en søgning.'},
+    {sel: 'nav.tabs [data-tab=overblik]', t: 'Overblik', d: 'Alle konti og poster – og om budgettet holder.'},
+    {sel: 'nav.tabs [data-tab=mere]', t: 'Mere', d: 'Ret budgettet, banken og funktioner. Start enkelt – og slå mere til under Funktioner, når du er klar.'}
+  ];
+  if (ownPay()) st.splice(3, 0, {sel: '[data-act=owed-open]', t: '💸 Til afregning', d: 'Når du har betalt fælles ting med dit eget kort, kan du her se, hvad du skal overføre tilbage fra kuverterne.', opt: true});
+  if (S.sync) st.push({sel: '.hero', t: 'I deler budgettet', d: 'Køb dukker op hos den anden efter få sekunder. Dine lommepenge er private.'});
+  return st;
+}
+function startTour(){ if (UI.screen !== 'main') return; UI.tab = 'hjem'; render(); window.scrollTo(0, 0); UI.tourI = 0; S.tour = 'running'; showTourStep(); }
+function endTour(){ S.tour = 'done'; save(); const o = $('#tour'); if (o) o.remove(); }
+function showTourStep(){
+  let o = $('#tour'); if (!o){ o = document.createElement('div'); o.id = 'tour'; document.body.appendChild(o); }
+  const steps = tourSteps().filter(x => !x.opt || document.querySelector(x.sel));
+  if (UI.tourI >= steps.length) return endTour();
+  const S1 = steps[UI.tourI], el = document.querySelector(S1.sel);
+  if (!el){ UI.tourI++; return showTourStep(); }
+  el.scrollIntoView({block: 'center'});
+  setTimeout(() => {
+    const r = el.getBoundingClientRect(), pad = 6, below = r.top + r.height / 2 < innerHeight / 2;
+    o.innerHTML = `<div class="tour-hole" style="top:${r.top - pad}px;left:${r.left - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px"></div>
+      <div class="tour-card" style="${below ? `top:${Math.min(innerHeight - 220, r.bottom + 14)}px` : `bottom:${Math.min(innerHeight - 220, innerHeight - r.top + 14)}px`}">
+        <div class="tiny muted">${UI.tourI + 1} af ${steps.length}</div><b>${S1.t}</b><p class="small" style="margin:6px 0 12px">${S1.d}</p>
+        <div class="between"><button class="btn link small" style="padding:0" data-act="tour-skip">Spring over</button><button class="btn small" data-act="tour-next">${UI.tourI + 1 === steps.length ? 'Kom i gang' : 'Næste'}</button></div></div>`;
+  }, 250);
+}
+const TIPS = {
+  bank: 'Øverst står, hvad der skal overføres hver måned. Nederst ligger opsætningen – den bruger du kun én gang.',
+  overblik: 'Her ser du alle konti og poster på én gang. Tryk på en post for at se præcis, hvad pengene gik til.',
+  rapport: 'Rapporten bliver bedre for hver måned. Efter 3 måneder viser den også, hvor budgettet kan justeres.',
+  husstand: 'Del budgettet med den, du bor med. Lommepenge er altid private.'
+};
+function tipHtml(tab){
+  if (!TIPS[tab] || (S.tips || {})[tab] || S.tour === 'running') return '';
+  return `<div class="card soft small between" style="gap:10px;align-items:flex-start"><span>💡 ${TIPS[tab]}</span><button class="btn link small" style="padding:0;flex:none" data-act="tip-ok" data-k="${tab}">OK</button></div>`;
+}
+function levelUpSheet(from, to){
+  const nw = FEATURES.filter(f => f.lvl > from && f.lvl <= to);
+  if (!nw.length) return;
+  openSheet(`<h3>${LEVELS[to].ic} Nyt i ${esc(LEVELS[to].name)}</h3><p class="small muted">Det her er kommet til:</p>
+    <div class="card" style="padding:4px 14px">${nw.map(f => `<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="small"><b>${f.ic} ${esc(f.name)}</b></div><div class="tiny muted">${esc(f.desc)}</div></div>`).join('')}</div>
+    <p class="tiny muted">Du kan slå hver enkelt fra igen under Funktioner.</p><button class="btn mt" data-act="sheet-close">Godt</button>`);
+}
 /* ---------- del med husstanden (synkronisering) ---------- */
-const SYNC_LOCAL = ['privAcc', 'sync', 'backup', 'features', 'news', 'snooze', 'tagUse', 'tagHintDay', 'checklist', 'bankAck', 'entries', 'step', 'quick', 'setupDone', 'reconAsked', 'reconOk'];
+const SYNC_LOCAL = ['tour', 'tips', 'privAcc', 'sync', 'backup', 'features', 'news', 'snooze', 'tagUse', 'tagHintDay', 'checklist', 'bankAck', 'entries', 'step', 'quick', 'setupDone', 'reconAsked', 'reconOk'];
 const isPrivateEntry = e => { const it = itemById(e.item); return twoAdults() && !!it && it.kind === 'var' && (it.person === 'a1' || it.person === 'a2'); };
 const myPerson = () => (S.sync && S.sync.me) || 'a1';
 function sharedCfg(){ const o = {}; Object.keys(S).forEach(k => { if (!SYNC_LOCAL.includes(k)) o[k] = S[k]; }); return o; }
@@ -3596,7 +3660,7 @@ function syncJoin(p){
   S.entries = R.entries; S.setupDone = true; S.lastPeriod = S.lastPeriod || curPeriod().key;
   S.sync = {code: J.code, me: p, owner: false, cfgAt: R.cfgAt, seenAt: R.cfgAt, known: R.entries.map(e => e.id), gone: R.gone || {}};
   if (nm){ if (p === 'a2') S.household.partnerName = nm; else S.name = nm; }
-  S.sync.hash = nm ? '' : cfgHash(); UI.join = null; save(); syncPersons(); applyEnvNames();
+  S.sync.hash = nm ? '' : cfgHash(); UI.join = null; S.tour = 'pending'; save(); syncPersons(); applyEnvNames();
   closeSheet(); UI.screen = 'main'; UI.tab = 'hjem'; render(); toast(`Velkommen, ${esc(personName(p))}. I deler nu budgettet.`); syncNow();
 }
 function openJoin(code = ''){
@@ -3620,20 +3684,35 @@ function syncNewCode(){
     const ok = await syncNow(); rerenderKeep(); toast(ok ? 'Ny kode lavet. Send en ny invitation.' : 'Ny kode lavet, men kunne ikke synkronisere endnu.');
   });
 }
+function newMonth(){
+  const p = curPeriod(), today = sod(new Date());
+  if (S.sync && !S.sync.owner) return toast(`Det er ${esc(personName(S.sync.me === 'a1' ? 'a2' : 'a1'))}, der starter en ny budgetmåned. Du får den automatisk.`);
+  if (+today === +p.start) return toast('Den nye budgetmåned er allerede startet i dag.');
+  openSheet(`<div class="sh"><span class="ic">💰</span><div><b>Er lønnen kommet?</b><div class="small muted">Nu: ${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage tilbage</div></div></div>
+    <p class="small" style="margin:12px 0">Kommer lønnen tidligere end normalt – f.eks. før en weekend eller jul – kan du starte den nye budgetmåned i dag. Den gamle måned afsluttes nu, og du får månedsrapporten.</p>
+    <p class="tiny muted">Den nye måned løber til lønningsdagen efter næste. Køb, du har skrevet i dag, flytter med over.</p>
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Nej, ikke endnu</button><button class="btn" data-act="new-month-go">Start ny måned i dag</button></div>`);
+}
+function newMonthGo(){
+  const old = curPeriod().key, today = sod(new Date());
+  S.payStarts = [...(S.payStarts || []).filter(x => fromIso(x) > fromIso(old) || x === iso(today)), iso(today)].filter((v, i, a) => a.indexOf(v) === i);
+  const nk = curPeriod().key; S.entries.forEach(e => { if (e.p === old && e.ts >= +today){ e.p = nk; e.mt = Date.now(); } });
+  save(); closeSheet(); render(); checkRollover();
+}
 function syncLeave(){
   askConfirm('Stop med at dele budgettet på denne telefon? Tallene bliver liggende her, men opdateres ikke længere.', 'Stop deling', () => { S.sync = null; save(true); rerenderKeep(); toast('Delingen er stoppet på denne telefon.'); });
 }
 const ago = t => { if (!t) return 'aldrig'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'lige nu' : m < 60 ? `for ${m} min. siden` : m < 1440 ? `for ${Math.round(m / 60)} timer siden` : new Date(t).toLocaleDateString('da-DK'); };
 function vHousehold(){
   const c = S.sync;
-  if (!c) return `${back()}<h1>Del med husstanden</h1>
+  if (!c) return `${back()}<h1>Del med husstanden</h1>${tipHtml('husstand')}
     <p class="lead">Er I to, der køber ind og bruger af de fælles konti? Så kan I have budgettet på begge telefoner – og se det samme.</p>
     <div class="card"><p class="small" style="margin:0 0 6px"><b>Sådan virker det</b></p>
       <p class="small" style="margin:0">• Køb dukker op hos den anden efter få sekunder.<br>• Lommepenge er private – de deles ikke.<br>• Alt er låst med jeres husstandskode, før det sendes. Ingen andre kan læse det.<br>• Det virker også uden net – det sendes, når der er forbindelse.</p></div>
     ${twoAdults() ? '' : `<div class="card amber small"><p style="margin:0">Tip: Sæt husstanden til <b>To voksne</b> under Ret budgettet først, så får hver sine lommepenge og sin andel af de faste overførsler.</p></div>`}
     <button class="btn mt" data-act="hh-create">Opret husstand</button>
     <h2>Har du fået en kode?</h2><div class="card"><input id="hhCode" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.08em"><button class="btn mt" id="hhGo" data-act="hh-fetch">Hent husstanden</button></div>`;
-  return `${back()}<h1>Del med husstanden</h1>
+  return `${back()}<h1>Del med husstanden</h1>${tipHtml('husstand')}
     <div class="card"><div class="between"><span class="small muted">Husstandskode</span><button class="btn link small" style="padding:0" data-act="hh-copy">Kopiér</button></div>
       <div style="font-size:24px;font-weight:700;letter-spacing:.08em;margin:4px 0">${esc(normCode(c.code).replace(/(.{4})(?=.)/g, '$1-'))}</div>
       <button class="btn mt" data-act="hh-invite">📨 Send invitation</button>
