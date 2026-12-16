@@ -1803,9 +1803,20 @@ function postsFor(pk, withFun){
   ['rare:', 'andet:'].forEach(pre => { const rs = rows.filter(r => r.key.startsWith(pre)); if (rs.length > 1) rs.forEach(r => { r.name += ' – ' + (ACC[r.acc]?.name || ''); }); });
   return rows;
 }
+/* rapport: en kategori kan foldes ud og vise købene – med noter samlet, hvis der er nogen */
+function catRow(n, v, tot, mx){
+  const notes = {}; v.list.forEach(e => { const k = (e.note || '').trim(); if (!k) return; const key = k.toLowerCase(); (notes[key] = notes[key] || {n: k, sum: 0, c: 0}).sum += e.amount; notes[key].c++; });
+  const nl = Object.values(notes).sort((a, b) => b.sum - a.sum);
+  const ents = v.list.slice().sort((a, b) => b.ts - a.ts).map(e => { const l = entryLabel(e), sub = l.t.includes(' – ') ? l.t.replace(/^.*? – /, '') : '';
+    return `<div class="li" style="padding:6px 0" data-act="entry-edit" data-id="${e.id}"><div class="grow small" style="min-width:0">${e.note ? `${esc(e.note)}<div class="tiny muted">${fmtDate(new Date(e.ts))}${sub ? ' · ' + esc(sub) : ''}</div>` : `${fmtDate(new Date(e.ts))}${sub ? ` <span class="tiny muted">· ${esc(sub)}</span>` : ''}`}</div><div class="small" style="white-space:nowrap">${kr(e.amount)}</div></div>`; }).join('');
+  return `<details class="owed repcat" data-cat="${esc(n)}"${UI.repOpen === n ? ' open' : ''} style="margin:6px 0"><summary style="cursor:pointer;list-style:none"><div class="between small"><span>${v.ic || '•'} ${esc(n)} <span class="tiny muted">›</span></span><span><b>${kr(v.sum)}</b> <span class="tiny muted">${Math.round(v.sum / tot * 100)} %</span></span></div><div class="bar thin"><i style="width:${Math.max(2, v.sum / mx * 100)}%"></i></div></summary>
+    <div style="background:var(--bg,#F6F3EE);border-radius:10px;padding:6px 10px;margin:6px 0 10px">
+      ${nl.length ? `<div class="tiny muted" style="margin:2px 0 4px">Efter note</div>${nl.map(x => `<div class="between small" style="padding:2px 0"><span>${esc(x.n)}${x.c > 1 ? ` <span class="tiny muted">(${x.c})</span>` : ''}</span><b>${kr(x.sum)}</b></div>`).join('')}${nl.reduce((a, x) => a + x.sum, 0) < v.sum ? `<div class="between small muted" style="padding:2px 0"><span>Uden note</span><span>${kr(v.sum - nl.reduce((a, x) => a + x.sum, 0))}</span></div>` : ''}<div class="tiny muted" style="margin:8px 0 0">Alle køb</div>` : ''}
+      ${ents}</div></details>`;
+}
 function byLabel(list){
   const by = {};
-  list.forEach(e => { const l = entryLabel(e); const k = l.t.replace(/ – .*$/, ''); (by[k] = by[k] || {ic: l.ic, sum: 0}).sum += e.amount; });
+  list.forEach(e => { const l = entryLabel(e); const k = l.t.replace(/ – .*$/, ''); (by[k] = by[k] || {ic: l.ic, sum: 0, list: []}).sum += e.amount; by[k].list.push(e); });
   return Object.entries(by).sort((x, y) => y[1].sum - x[1].sum);
 }
 function postRow(r, o = {}){
@@ -1868,7 +1879,8 @@ function reportHtml(R, live){
   ${good.length && R.count ? `<div class="card soft small"><b>Det gik godt</b><p style="margin:6px 0 0">${good.slice(0, 3).map(r => `${r.ic} ${esc(r.name)}: ${kr(r.budget - r.spent)} under`).join('<br>')}</p></div>` : ''}
   ${bad.length && R.count ? `<div class="card amber small"><b>Hold lidt øje med</b><p style="margin:6px 0 0">${bad.slice(0, 3).map(r => `${r.ic} ${esc(r.name)}: ${kr(r.spent - r.budget)} over`).join('<br>')}</p>${live ? '' : `<p class="tiny" style="margin:6px 0 0">Sker det flere måneder i træk, er budgettet måske for lavt. Se <i>Justér efter virkeligheden</i> under Mere.</p>`}</div>` : ''}
   ${(R.cats || []).length ? (() => { const cs = R.cats.slice(0, 10), mx = cs[0][1].sum || 1, tot = R.cats.reduce((x, c) => x + c[1].sum, 0) || 1;
-    return `<h2>Hvad pengene gik til</h2><div class="card" style="padding:10px 16px">${cs.map(([n, v]) => `<div style="margin:6px 0"><div class="between small"><span>${v.ic || '•'} ${esc(n)}</span><span><b>${kr(v.sum)}</b> <span class="tiny muted">${Math.round(v.sum / tot * 100)} %</span></span></div><div class="bar thin"><i style="width:${Math.max(2, v.sum / mx * 100)}%"></i></div></div>`).join('')}${R.cats.length > 10 ? `<p class="tiny muted" style="margin:6px 0 0">+ ${R.cats.length - 10} andre for ${kr(R.cats.slice(10).reduce((x, c) => x + c[1].sum, 0))}</p>` : ''}<p class="tiny muted" style="margin:8px 0 0">Samme kategori tæller sammen, uanset knap – fx café fra lommepenge og fra Fornøjelser.</p>${R.nocat > 0 ? `<p class="tiny muted" style="margin:4px 0 0">${Math.round(R.nocat / tot * 100)} % (${kr(R.nocat)}) er gemt uden kategori. Jo flere der har en, jo bedre bliver billedet.</p>` : ''}</div>`; })() : ''}`;
+    const row = ([n, v]) => catRow(n, v, tot, mx);
+    return `<h2>Hvad pengene gik til</h2><div class="card" style="padding:10px 16px">${cs.map(row).join('')}${R.cats.length > 10 ? `<details class="owed"><summary class="tiny muted" style="margin:6px 0 0;cursor:pointer;list-style:none">+ ${R.cats.length - 10} andre for ${kr(R.cats.slice(10).reduce((x, c) => x + c[1].sum, 0))} ›</summary>${R.cats.slice(10).map(row).join('')}</details>` : ''}<p class="tiny muted" style="margin:8px 0 0">Tryk på en kategori for at se købene. Samme kategori tæller sammen, uanset knap – fx café fra lommepenge og fra Fornøjelser.</p>${R.nocat > 0 ? `<p class="tiny muted" style="margin:4px 0 0">${Math.round(R.nocat / tot * 100)} % (${kr(R.nocat)}) er gemt uden kategori. Jo flere der har en, jo bedre bliver billedet.</p>` : ''}</div>`; })() : ''}`;
 }
 function surplusIdeas(amount){
   if (!(amount >= 50)) return '';
@@ -3467,7 +3479,7 @@ const ACT = {
   'todream-save': el => saveToDream(el.dataset.id),
   'dream-new': () => { ACT['dream-add'](); UI.edit = true; UI.screen = 'wizard'; S.step = steps().indexOf('droemme'); render(); },
   'dream-edit': () => { UI.edit = true; UI.screen = 'wizard'; S.step = steps().indexOf('droemme'); render(); },
-  'entry-edit': el => { UI.fromOwed = !!el.closest('details.owed'); openEntryEdit(el.dataset.id); },
+  'entry-edit': el => { const rc = el.closest('details.repcat'); UI.repOpen = rc ? rc.dataset.cat : UI.repOpen; UI.fromOwed = !!el.closest('details.owed') && !rc; openEntryEdit(el.dataset.id); },
   'entry-save': el => { const e = S.entries.find(x => x.id === el.dataset.id); const a = parseAmount($('#eeAmt').value); if (!(a > 0)) return; e.amount = a; e.mt = Date.now(); e.note = $('#eeNote').value.trim();
     const dv = $('#eeDate') && $('#eeDate').value; if (dv && dv !== iso(new Date(e.ts))){ const d = fromIso(dv); d.setHours(12); e.ts = d.getTime(); e.p = periodFor(d).key; } save(); closeSheet(); rerenderKeep(); toast('Rettet.'); if (UI.fromOwed){ UI.fromOwed = false; if (owedTotal()) openOwed(); } },
   'entry-del': el => { removeEntry(el.dataset.id); closeSheet(); toast('Slettet.'); if (UI.fromOwed){ UI.fromOwed = false; rerenderKeep(); if (owedTotal()) openOwed(); } },
