@@ -722,6 +722,7 @@ function wWelcome(){
     <div class="mt"><button class="btn" data-act="quick-start">Hurtig start · ca. 5 min</button></div>
     <p class="tiny muted center" style="margin:6px 0 0">Fem spørgsmål. Resten udfyldes med typiske beløb, som du kan rette senere.</p>
     <div class="mt"><button class="btn ghost" data-act="full-start">Gennemgå det hele · ca. 15 min</button></div>
+    <div class="card soft mt" style="text-align:center"><p class="small" style="margin:0 0 8px">Har din partner allerede lavet budgettet?</p><button class="btn soft" data-act="hh-join-open">👥 Jeg har en kode fra min partner</button></div>
     <p class="center mt"><button class="btn link" data-act="restore-open">Har du allerede en konto? Log ind</button></p>
   </div>`;
 }
@@ -2377,19 +2378,30 @@ function vMore(){
   const c = S.backup.cloud;
   return `
   <h1>Mere</h1>
+  ${twoAdults() && !S.sync ? `<button class="card soft between" style="width:100%;cursor:pointer;border:0;font:inherit;color:inherit;text-align:left" data-act="tab" data-tab="husstand"><span>👥 <b>Del budgettet med ${esc(personName('a2'))}</b><span class="tiny muted" style="display:block">Så har I det samme budget på begge telefoner</span></span><b>›</b></button>` : ''}
+  <h2 style="margin-top:14px">Budget</h2>
   <div class="card">
-    <div class="li" data-act="tab" data-tab="funk"><div class="ic">${LEVELS[(S.features || {}).level || 1].ic}</div><div class="grow">Funktioner<div class="tiny muted">${LEVELS[(S.features || {}).level || 1].name} · slå mere til, når du er klar</div></div>›</div>
-    ${feat('bank') ? `<div class="li" data-act="tab" data-tab="bank"><div class="ic">🏦</div><div class="grow">Bank og overførsler${transferChanges().length ? ' <span class="pill warn">ret beløb</span>' : ''}<div class="tiny muted">Konti, faste overførsler og tjekliste · ${(() => { const cl = checklist(); return `${cl.filter(c => S.checklist[c.k]).length} af ${cl.length} klaret`; })()}</div></div>›</div>` : ''}
     <div class="li" data-act="edit-open"><div class="ic">✏️</div><div class="grow">Ret budgettet<div class="tiny muted">Indtægter, poster, konti og drømme</div></div>›</div>
-    ${feat('recon') || feat('check') ? `<div class="li" data-act="tab" data-tab="afstem"><div class="ic">🔎</div><div class="grow">Afstem med banken${reconDue().length ? ' <span class="pill warn">tid til tjek</span>' : ''}<div class="tiny muted">${S.lastRecon ? 'Senest ' + fmtDate(new Date(S.lastRecon)) : 'Sammenlign med saldoen i banken'} · påmindelser</div></div>›</div>` : ''}
-    <div class="li" data-act="tab" data-tab="paamind"><div class="ic">🔔</div><div class="grow">Daglig påmindelse<div class="tiny muted">Sådan sætter du den op på iPhone</div></div>›</div>
     ${feat('report') ? `<div class="li" data-act="tab" data-tab="rapport"><div class="ic">📊</div><div class="grow">Månedsrapport<div class="tiny muted">Statistik og feedback for hver måned</div></div>›</div>` : ''}
-    ${feat('tools') ? `<div class="li" data-act="tab" data-tab="aar"><div class="ic">📅</div><div class="grow">Årsoverblik<div class="tiny muted">Hvornår kommer de store regninger?</div></div>›</div>` : ''}
-    ${feat('tools') && closedKeys().length < 3 ? `<div class="li" data-act="tab" data-tab="juster"><div class="ic">🎯</div><div class="grow">Justér efter virkeligheden<div class="tiny muted">Sammenlign budget med det, du faktisk brugte</div></div>›</div>` : ''}
     <div class="li" data-act="plan-open"><div class="ic">🧭</div><div class="grow">Lav næste års budget<div class="tiny muted">Gå posterne igennem med det, du faktisk har brugt</div></div>›</div>
-    <div class="li" data-act="xl-menu"><div class="ic">📊</div><div class="grow">Excel<div class="tiny muted">Hent budgettet som Excel – ret det – og upload det igen</div></div>›</div>
+    ${feat('tools') && closedKeys().length < 3 ? `<div class="li" data-act="tab" data-tab="juster"><div class="ic">🎯</div><div class="grow">Justér efter virkeligheden<div class="tiny muted">Sammenlign budget med det, du faktisk brugte</div></div>›</div>` : ''}
+    ${feat('tools') ? `<div class="li" data-act="tab" data-tab="aar"><div class="ic">📅</div><div class="grow">Årsoverblik<div class="tiny muted">Hvornår kommer de store regninger?</div></div>›</div>` : ''}
+  </div>
+  <h2 style="margin-top:14px">Bank</h2>
+  <div class="card">
+    ${feat('bank') ? `<div class="li" data-act="tab" data-tab="bank"><div class="ic">🏦</div><div class="grow">Bank og overførsler${transferChanges().length ? ' <span class="pill warn">ret beløb</span>' : ''}<div class="tiny muted">Konti, faste overførsler og tjekliste · ${(() => { const cl = checklist(); return `${cl.filter(c => S.checklist[c.k]).length} af ${cl.length} klaret`; })()}</div></div>›</div>` : ''}
+    ${feat('recon') || feat('check') ? `<div class="li" data-act="tab" data-tab="afstem"><div class="ic">🔎</div><div class="grow">Afstem med banken${reconDue().length ? ' <span class="pill warn">tid til tjek</span>' : ''}<div class="tiny muted">${S.lastRecon ? 'Senest ' + fmtDate(new Date(S.lastRecon)) : 'Sammenlign med saldoen i banken'} · påmindelser</div></div>›</div>` : ''}
+  </div>
+  <h2 style="margin-top:14px">Husstand og data</h2>
+  <div class="card">
     <div class="li" data-act="tab" data-tab="husstand"><div class="ic">👥</div><div class="grow">Del med husstanden<div class="tiny muted">${S.sync ? `Delt · synkroniseret ${ago(S.sync.last)}` : 'Brug budgettet på to telefoner'}</div></div>›</div>
     <div class="li" data-act="tab" data-tab="backup"><div class="ic">☁️</div><div class="grow">Backup og ny telefon<div class="tiny muted">${c ? 'Automatisk backup er slået til' : 'Ingen automatisk backup'}</div></div>›</div>
+    <div class="li" data-act="xl-menu"><div class="ic">📊</div><div class="grow">Excel<div class="tiny muted">Hent budgettet som Excel – ret det – og upload det igen</div></div>›</div>
+  </div>
+  <h2 style="margin-top:14px">Indstillinger</h2>
+  <div class="card">
+    <div class="li" data-act="tab" data-tab="funk"><div class="ic">${LEVELS[(S.features || {}).level || 1].ic}</div><div class="grow">Funktioner<div class="tiny muted">${LEVELS[(S.features || {}).level || 1].name} · slå mere til, når du er klar</div></div>›</div>
+    <div class="li" data-act="tab" data-tab="paamind"><div class="ic">🔔</div><div class="grow">Daglig påmindelse<div class="tiny muted">Sådan sætter du den op på iPhone</div></div>›</div>
   </div>
   <div class="card">
     <div class="li" data-act="reset"><div class="ic">↺</div><div class="grow" style="color:var(--warm)">Start forfra<div class="tiny muted">Sletter alt på denne telefon</div></div></div>
@@ -3309,6 +3321,7 @@ const ACT = {
   'hh-create': syncCreate, 'hh-fetch': syncJoinFetch, 'hh-join': el => syncJoin(el.dataset.p), 'hh-leave': syncLeave,
   'hh-sync': async () => { toast('Synkroniserer …'); const ok = await syncNow(); toast(ok ? 'Synkroniseret.' : (S.sync.err || 'Det lykkedes ikke.')); rerenderKeep(); },
   'hh-copy': () => copyText(S.sync.code),
+  'hh-join-open': () => openJoin(), 'hh-invite': shareInvite,
   'split-edit': () => openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`),
   'split-done': () => { closeSheet(); rerenderKeep(); },
   'ca-priv': el => { const pv = el.dataset.v === '1'; $('#caPriv').value = pv ? '1' : '0'; el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el));
@@ -3539,7 +3552,7 @@ async function syncJoinFetch(){
     UI.join = {code, R};
     openSheet(`<h3>Hvem er du?</h3><p class="small muted">Så viser appen dine egne lommepenge på denne telefon.</p>
       <div class="btns" style="flex-direction:column">${['a1', 'a2'].map(p => `<button class="btn ${p === 'a2' ? '' : 'ghost'}" data-act="hh-join" data-p="${p}">${esc((R.names || {})[p] || (p === 'a1' ? 'Voksen 1' : 'Voksen 2'))}</button>`).join('')}</div>
-      <div class="card amber small" style="margin-top:12px"><p style="margin:0">Budgettet på denne telefon bliver erstattet af husstandens. Tag en backup først, hvis du vil gemme det.</p></div>`);
+      ${S.setupDone ? '<div class="card amber small" style="margin-top:12px"><p style="margin:0">Budgettet på denne telefon bliver erstattet af husstandens. Tag en backup først, hvis du vil gemme det.</p></div>' : ''}`);
   } catch (e) { toast(e.message.startsWith('Fandt') || e.message.startsWith('Kunne') || e.message.startsWith('Koden') ? e.message : 'Forkert kode eller ingen forbindelse.'); if (btn){ btn.disabled = false; btn.textContent = 'Hent husstanden'; } }
 }
 function syncJoin(p){
@@ -3551,6 +3564,19 @@ function syncJoin(p){
   S.sync = {code: J.code, me: p, owner: false, cfgAt: R.cfgAt, seenAt: R.cfgAt, known: R.entries.map(e => e.id), gone: R.gone || {}};
   S.sync.hash = cfgHash(); UI.join = null; save(true); syncPersons(); applyEnvNames();
   closeSheet(); UI.screen = 'main'; UI.tab = 'hjem'; render(); toast(`Velkommen, ${esc(personName(p))}. I deler nu budgettet.`); syncNow();
+}
+function openJoin(code = ''){
+  openSheet(`<h3>👥 Brug jeres fælles budget</h3>
+    <p class="small muted">Skriv koden, som din partner har sendt. Den står i appen under Mere → Del med husstanden.</p>
+    <input id="hhCode" value="${esc(code)}" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.08em;font-size:20px;text-align:center">
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" id="hhGo" data-act="hh-fetch">Hent budgettet</button></div>`);
+  if (!code) setTimeout(() => { const i = $('#hhCode'); if (i) i.focus(); }, 50);
+}
+const inviteLink = () => location.origin + location.pathname + '#join-' + normCode(S.sync.code);
+async function shareInvite(){
+  const t = `Hej! Jeg har lavet vores budget i Mit budget. Åbn linket, så har du det også på din telefon:\n${inviteLink()}\n\n(Koden er ${S.sync.code}, hvis linket ikke virker.)`;
+  try { if (navigator.share){ await navigator.share({text: t}); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  copyText(t);
 }
 function syncLeave(){
   askConfirm('Stop med at dele budgettet på denne telefon? Tallene bliver liggende her, men opdateres ikke længere.', 'Stop deling', () => { S.sync = null; save(true); rerenderKeep(); toast('Delingen er stoppet på denne telefon.'); });
@@ -3568,7 +3594,8 @@ function vHousehold(){
   return `${back()}<h1>Del med husstanden</h1>
     <div class="card"><div class="between"><span class="small muted">Husstandskode</span><button class="btn link small" style="padding:0" data-act="hh-copy">Kopiér</button></div>
       <div style="font-size:24px;font-weight:700;letter-spacing:.08em;margin:4px 0">${esc(normCode(c.code).replace(/(.{4})(?=.)/g, '$1-'))}</div>
-      <p class="tiny muted" style="margin:0">Send koden til den anden. Vedkommende åbner appen → Mere → Del med husstanden → "Har du fået en kode?". Hold koden for jer selv.</p></div>
+      <button class="btn mt" data-act="hh-invite">📨 Send invitation</button>
+      <p class="tiny muted" style="margin:8px 0 0">Send linket på sms eller beskeder. Din partner åbner det, vælger sit navn – og har budgettet. Hun skal ikke lave sit eget. Hold koden for jer selv.</p></div>
     <div class="card"><div class="between small"><span>Denne telefon tilhører</span><b>${esc(personName(c.me))}</b></div>
       <div class="between small" style="margin-top:6px"><span>Sidst synkroniseret</span><span>${ago(c.last)}</span></div>
       ${c.err ? `<p class="tiny" style="color:var(--warm);margin:6px 0 0">${esc(c.err)}</p>` : ''}
@@ -3585,6 +3612,8 @@ render();
 checkRollover();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
+(() => { const m = /^#join-([A-Z0-9]{12})$/i.exec(location.hash || ''); if (!m) return; try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  if (S.sync && normCode(S.sync.code) === m[1].toUpperCase()) return; setTimeout(() => openJoin(m[1].toUpperCase().replace(/(.{4})(?=.)/g, '$1-')), 300); })();
 if (S.sync) setTimeout(() => syncNow(), 400);
 </script>
 </body>
