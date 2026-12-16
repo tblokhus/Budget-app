@@ -373,7 +373,8 @@ const FAVORITES = ['mad','toej','toej_a2','braendstof'];
 const REMEMBER = ['billaan','grundejer','husvarme','vinduespudser','loensikring','sygeforsikring','afbetaling','netflix','viaplay','max','disney','tv2play','spotify','icloud','fitness','frisor','negle','tandlaege','briller','linser','gaver','indbo','fagforening','akasse','sulan'];
 
 const INCOME_TEMPLATE = [
-  {id:'loen', name:'Løn efter skat', amount:0, freq:'m', on:true, info:'Det beløb, der faktisk lander på din konto. Står nederst på lønsedlen som "til udbetaling".'},
+  {id:'loen', name:'Løn efter skat', amount:0, freq:'m', on:true, person:'a1', info:'Det beløb, der faktisk lander på din konto. Står nederst på lønsedlen som "til udbetaling".'},
+  {id:'loen2', name:'Løn efter skat', amount:0, freq:'m', on:true, person:'a2', cond:'two', info:'Det beløb, der lander på den anden voksnes konto efter skat.'},
   {id:'boerneydelse', name:'Børne- og ungeydelse', amount:0, freq:'q', on:true, cond:'kids', info:'Udbetales hvert kvartal. Du kan se beløbet på borger.dk.'},
   {id:'boernetilskud', name:'Børnetilskud til enlige', amount:0, freq:'q', on:true, cond:'singleKids', info:'Ordinært og ekstra børnetilskud til enlige forsørgere. Se beløbet på borger.dk.'},
   {id:'bidrag', name:'Børnebidrag', amount:0, freq:'m', on:false, cond:'kids', info:'Hvis den anden forælder betaler bidrag til dig.'},
@@ -400,6 +401,7 @@ const STEP_NAMES = {velkommen:'Velkommen', hurtig:'Hurtig start', tjek:'Tjek for
 function defaultState(){
   return {
     v: DATA_VERSION, created: Date.now(), setupDone: false, step: 0, name: '',
+    _env2: true, _res1: true, _res2: true, _res3: true, _kid1: true, _roll1: true,
     household: {adults: 1, kids: [], car: false, pet: false, housing: 'leje'},
     payday: {mode: 'last', day: 1},
     income: INCOME_TEMPLATE.map(x => ({...x})),
@@ -431,7 +433,8 @@ function migrate(d){
   s.invest = {...base.invest, ...(d.invest || {})};
   if (d.invest && !Array.isArray(d.invest.list)) s.invest.list = [{id: 'inv1', name: d.invest.name || 'Aktiesparekonto', monthly: d.invest.monthly ?? 500}];
   const haveInc = new Set((s.income || []).map(i => i.id));
-  INCOME_TEMPLATE.forEach(t => { if (!haveInc.has(t.id)) s.income.push({...t, on: false}); });
+  INCOME_TEMPLATE.forEach(t => { if (!haveInc.has(t.id)) s.income.push({...t, on: t.id === 'loen2'}); });
+  s.income.forEach(i => { if (i.id === 'loen' && !i.person) i.person = 'a1'; });
   // nye skabelonposter i fremtidige versioner tilføjes uden at røre eksisterende
   const have = new Set((s.items || []).map(i => i.id));
   TEMPLATE.forEach(t => { if (!have.has(t.id)) s.items.push({...t, on: false}); });
@@ -519,6 +522,7 @@ function save(skipCloud){
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
   catch (e) { toast('Kunne ikke gemme på telefonen. Er lageret fuldt?'); }
   if (!skipCloud && S.backup.cloud) scheduleCloud();
+  if (S.sync){ const h = cfgHash(); if (h !== S.sync.hash){ S.sync.hash = h; S.sync.cfgAt = Date.now(); try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} } if (!skipCloud) scheduleSync(); }
 }
 
 const UI = {screen: S.setupDone ? 'main' : 'wizard', tab: 'hjem', edit: false, histKey: null};
@@ -861,12 +865,13 @@ function wIncome(){
     ${list.map(i => `
       <div class="item ${i.on ? '' : 'off'}">
         ${rowToggle('inc-on', i.id, i.on)}
-        <div><div class="iname">${esc(i.name)} ${i.info ? `<button class="q" data-act="info" data-t="${esc(i.info)}">?</button>` : ''}</div>
+        <div><div class="iname">${esc(i.name)}${twoAdults() && (i.person === 'a1' || i.person === 'a2') ? ' – ' + esc(personName(i.person)) : ''} ${i.info ? `<button class="q" data-act="info" data-t="${esc(i.info)}">?</button>` : ''}</div>
         <div class="isub" id="isub-${i.id}">${i.on && i.freq !== 'm' ? `≈ ${kr(monthly(i))} om måneden` : ''}</div></div>
         <div class="amt"><input data-in="inc-amt" data-id="${i.id}" inputmode="decimal" value="${i.amount || ''}" placeholder="0 kr.">${freqSelect('inc-freq', i.id, i.freq)}</div>
       </div>`).join('')}
     <button class="btn soft mt" data-act="inc-add">+ Tilføj indtægt</button>
   </div>
+  ${twoAdults() ? splitCard() : ''}
   <h2>Hvornår får du løn?</h2>
   <div class="card">
     ${seg('payday.mode', pd.mode, [['last', 'Sidste hverdag i måneden'], ['day', 'Fast dato']])}
@@ -1045,10 +1050,11 @@ const SAVE_SPLIT = ['rejse', 'droemme'];
 const SPLITTABLE = [...ITEM_SPLIT, ...SAVE_SPLIT];
 const isOwn = id => !!(S.bankSplit || {})[id];
 const hasOwnCard = id => isOwn(id) && !!(S.bankCard || {})[id];
-const envName = k => { if (String(k).startsWith('cu:')){ const c = customByKey(k); return c ? c.name : 'Egen konto'; } return (S.envNames || {})[k] || (k === 'forbrug' ? 'Forbrug' : ACC[k] ? ACC[k].name : k); };
-const salaryOnForbrug = () => S.salaryOnForbrug !== false;
+const envName = k => { if (String(k).startsWith('own:')) return personName(k.slice(4)) + 's egen konto'; if (k === 'forbrug' && twoAdults() && !(S.envNames || {}).forbrug) return 'Fælles forbrug'; if (String(k).startsWith('cu:')){ const c = customByKey(k); return c ? c.name : 'Egen konto'; } return (S.envNames || {})[k] || (k === 'forbrug' ? 'Forbrug' : ACC[k] ? ACC[k].name : k); };
+const twoAdults = () => (S.household || {}).adults === 2;
+const salaryOnForbrug = () => !twoAdults() && S.salaryOnForbrug !== false;
 const srcName = () => salaryOnForbrug() ? envName('forbrug') : 'Lønkonto';
-const bankHasCard = k => k === 'forbrug' || hasOwnCard(k) || (String(k).startsWith('cu:') && (customByKey(k) || {}).type === 'spend');
+const bankHasCard = k => k === 'forbrug' || String(k).startsWith('own:') || hasOwnCard(k) || (String(k).startsWith('cu:') && (customByKey(k) || {}).type === 'spend');
 function applyEnvNames(){ Object.entries(S.envNames || {}).forEach(([k, v]) => { if (!v) return; if (ACC[k]) ACC[k].name = v; const d = pot(k); if (d) d.name = v; if (k === 'buffer' && buffer()) buffer().name = v; }); }
 const ACC_ICONS = ['✈️', '🏖️', '🏡', '🎄', '🐶', '🎓', '🛋️', '💍', '⛵', '🚲', '🏦', '💰'];
 function openCustomAcc(k){
@@ -1129,7 +1135,7 @@ function resolveBank(k){
   if (k.startsWith('dream:')){ const d = dreamById(k.slice(6)); if (!d) return null; return isOwn('droemme') ? (S.dreamSplit ? k : 'droemme') : 'opsparing'; }
   return null;
 }
-function itemBank(it){ return resolveBank(it.bank) || defaultItemBank(it); }
+function itemBank(it){ if (twoAdults() && it.kind === 'var' && (it.person === 'a1' || it.person === 'a2')) return 'own:' + it.person; return resolveBank(it.bank) || defaultItemBank(it); }
 const savMapped = it => !!it && isSaveBank(itemBank(it));
 /* "sat til side": udgifter på Forbrug, man ikke ved hvornår kommer (tandlæge, frisør, gaver). De sparer op måned for måned og tælles ikke med i de daglige penge */
 const RES_GROUPS = ['pleje', 'gaver'], RES_BANKS = ['forbrug', 'regninger'];
@@ -1438,7 +1444,7 @@ function bankAccounts(){
   const fb = put('forbrug', envName('forbrug'), '💳'); fb.card = true;
   ITEM_SPLIT.filter(id => isOwn(id) && accEnabled(id)).forEach(id => { const b = put(id, envName(id), ACC[id].icon); b.card = hasOwnCard(id); });
   customAccs().forEach(a => { const b = put('cu:' + a.id, a.name, a.icon || '🏦'); b.card = a.type === 'spend'; b.custom = true; });
-  activeItems().forEach(it => { const k = itemBank(it), b = by[k] || put(k, envName(k), ACC[k] ? ACC[k].icon : '•'); b.amount += monthly(it); b.items.push(it); if (it.kind === 'fixed') b.fixed.push(it); });
+  activeItems().forEach(it => { const k = itemBank(it); if (k.startsWith('own:')) return; const b = by[k] || put(k, envName(k), ACC[k] ? ACC[k].icon : '•'); b.amount += monthly(it); b.items.push(it); if (it.kind === 'fixed') b.fixed.push(it); });
   varAccounts().forEach(a => { const b = by[cardBank(a.id)]; if (b && !b.varIds.includes(a.id)) b.varIds.push(a.id); });
   const addPot = (k, d, name, icon) => { const b = by[k] || put(k, name, icon); b.amount += dreamMonthly(d); b.pots.push(d); };
   const bf = buffer(); if (bf) addPot('buffer', bf, envName('buffer'), '🛟');
@@ -1465,6 +1471,45 @@ const BANK_PRESETS = {
 };
 function bankPreset(){
   return Object.keys(BANK_PRESETS).find(k => { const p = BANK_PRESETS[k]; return SPLITTABLE.every(id => !!p.split[id] === isOwn(id)) && !!p.dreams === !!S.dreamSplit && ITEM_SPLIT.every(id => !!p.card[id] === hasOwnCard(id)); }) || 'custom';
+}
+/* to voksne: hvem betaler hvad til det fælles */
+function sharePlan(){
+  if (!twoAdults()) return null;
+  const sp = S.split || {mode: 'income'}, inc = p => activeIncome().filter(i => i.person === p).reduce((x, i) => x + monthly(i), 0);
+  const i1 = inc('a1'), i2 = inc('a2'), shared = activeIncome().filter(i => i.person !== 'a1' && i.person !== 'a2').reduce((x, i) => x + monthly(i), 0);
+  const tl = transferList(), C = tl.reduce((x, t) => x + t.amount, 0), need = Math.max(0, C - shared);
+  let s1 = sp.mode === 'equal' ? 0.5 : sp.mode === 'fixed' ? (need > 0 ? Math.min(1, Math.max(0, (sp.a1 || 0) / need)) : 0.5) : (i1 + i2 > 0 ? i1 / (i1 + i2) : 0.5);
+  const t1 = Math.round(need * s1), t2 = need - t1, f = C > 0 ? need / C : 0;
+  const rows = tl.map(t => { const a = Math.round(t.amount * f), x1 = Math.round(a * (need > 0 ? t1 / need : 0.5)); return {...t, a1: x1, a2: a - x1}; });
+  const d1 = rows.reduce((x, r) => x + r.a1, 0) - t1; if (rows.length && d1) rows[0].a1 -= d1;
+  const d2 = rows.reduce((x, r) => x + r.a2, 0) - t2; if (rows.length && d2) rows[0].a2 -= d2;
+  const lp = p => activeItems().filter(i => i.kind === 'var' && i.person === p).reduce((x, i) => x + monthly(i), 0);
+  return {mode: sp.mode || 'income', i1, i2, shared, C, need, s1, t1, t2, rows, lp1: lp('a1'), lp2: lp('a2'), rest1: Math.round(i1 - t1 - lp('a1')), rest2: Math.round(i2 - t2 - lp('a2'))};
+}
+function perPersonPlan(){
+  const P = sharePlan(); if (!P) return '';
+  const box = (p, t, inc, lp, rest) => `<div class="card" style="padding:10px 16px"><div class="between"><b>${esc(personName(p))}</b><b>${kr(t)}/md</b></div>
+    <table class="plan" style="margin-top:6px">${P.rows.filter(r => r[p] >= 1).map(r => `<tr><td class="small">${esc(personName(p))}s lønkonto → <b>${esc(r.name)}</b></td><td class="r small">${kr(r[p])}</td></tr>`).join('')}</table>
+    <p class="tiny muted" style="margin:6px 0 0">Tilbage på egen konto: ${kr(Math.max(0, rest + lp))}${lp > 0 ? ` – heraf lommepenge ${kr(Math.round(lp))}` : ''}${rest > 0 ? ` og ${kr(rest)} i luft` : ''}${rest < 0 ? ` <b style="color:var(--warm)">Mangler ${kr(-rest)}</b>` : ''}</p></div>`;
+  return `<h2>Hvem overfører hvad</h2>
+    <p class="small muted" style="margin:0 0 8px">Hver løn lander på egen konto. Herfra overfører hver sin andel til de fælles konti – ${{income: 'efter indkomst', equal: 'lige delt', fixed: 'som I selv har valgt'}[P.mode]}. <a href="#" data-act="split-edit">Ret fordelingen</a></p>
+    ${box('a1', P.t1, P.i1, P.lp1, P.rest1)}${box('a2', P.t2, P.i2, P.lp2, P.rest2)}
+    ${P.shared > 0 ? `<p class="tiny muted">Fælles indtægter (${kr(Math.round(P.shared))}/md, f.eks. børneydelse) sættes ind på ${esc(envName('regninger'))} og er trukket fra først.</p>` : ''}`;
+}
+function splitCard(){
+  const P = sharePlan(), m = P.mode, n1 = esc(personName('a1')), n2 = esc(personName('a2'));
+  return `<h2>Hvordan deler I de fælles udgifter?</h2><div class="card">
+    <div class="seg" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr))">${[['income', 'Efter indkomst'], ['equal', 'Lige'], ['fixed', 'Selv valgt']].map(([v, l]) => `<button class="${m === v ? 'on' : ''}" style="padding:8px 4px;font-size:14px;white-space:normal;line-height:1.15" data-act="split-mode" data-v="${v}">${l}</button>`).join('')}</div>
+    <p class="tiny muted" style="margin:6px 0 0">${m === 'income' ? 'Den, der tjener mest, betaler mest – det er ofte det mest fair.' : m === 'equal' ? 'Hver betaler halvdelen.' : `Skriv hvad ${n1} betaler om måneden – ${n2} betaler resten.`}</p>
+    ${m === 'fixed' ? `<label class="f">${n1} betaler til det fælles</label><input data-in="split-a1" inputmode="decimal" value="${(S.split || {}).a1 || ''}" placeholder="0 kr.">` : ''}
+    <div id="splitSum">${splitSum(P)}</div></div>`;
+}
+function splitSum(P = sharePlan()){
+  if (!P || !P.need) return '';
+  const row = (n, t, i, lp, rest) => `<div class="between small" style="padding:4px 0"><span>${esc(n)}</span><span><b>${kr(t)}</b>/md${i > 0 ? ` <span class="tiny muted">(${Math.round(t / i * 100)} % af lønnen)</span>` : ''}</span></div>`;
+  return `<div style="margin-top:10px">${row(personName('a1'), P.t1, P.i1)}${row(personName('a2'), P.t2, P.i2)}</div>
+    ${P.shared > 0 ? `<p class="tiny muted" style="margin:4px 0 0">Fælles indtægter (f.eks. børneydelse) på ${kr(Math.round(P.shared))}/md er trukket fra først.</p>` : ''}
+    ${P.rest1 < 0 || P.rest2 < 0 ? `<p class="tiny" style="color:var(--warm);margin:6px 0 0">${esc(personName(P.rest1 < 0 ? 'a1' : 'a2'))} har ikke nok tilbage efter sin andel og lommepenge.</p>` : ''}`;
 }
 function transferList(){
   const out = [];
@@ -1499,7 +1544,8 @@ function checklist(){
   bankAccounts().forEach(b => {
     if (b.key === 'invest'){ S.invest.list.forEach(x => { if (!(x.monthly > 0)) return; out.push({k: 'opret:inv:' + x.id, t: `Opret investeringskontoen <b>${esc(x.name || 'Investering')}</b> (f.eks. aktiesparekonto i banken eller hos en netbank)`}); out.push({k: 'overf:inv:' + x.id, t: `Fast overførsel: <b>${kr(x.monthly)}</b> til ${esc(x.name || 'investeringskontoen')} hver måned`}); }); return; }
     out.push({k: 'opret:' + b.key, t: `Opret kontoen <b>"${b.name}"</b>${b.key === 'forbrug' && salaryOnForbrug() ? ' – eller brug den konto, lønnen allerede går ind på' : ''}${b.card ? (b.key === 'forbrug' ? ' og flyt dit betalingskort, Apple Pay og MobilePay hertil' : ' og bestil et kort til den – læg det i Apple Pay') : b.pots.length ? ' (uden kort – det er opsparing)' : ''}`});
-    if (!(b.key === 'forbrug' && salaryOnForbrug())) out.push({k: 'overf:' + b.key, t: `Fast overførsel: <b>${kr(b.amount)}</b> fra ${esc(srcName())} til ${b.name} hver måned`});
+    if (!(b.key === 'forbrug' && salaryOnForbrug())){ const r = twoAdults() ? (sharePlan().rows.find(x => x.k === b.key) || null) : null;
+      out.push({k: 'overf:' + b.key, t: r ? `Faste overførsler til ${b.name}: <b>${kr(r.a1)}</b> fra ${esc(personName('a1'))}s lønkonto og <b>${kr(r.a2)}</b> fra ${esc(personName('a2'))}s` : `Fast overførsel: <b>${kr(b.amount)}</b> fra ${esc(srcName())} til ${b.name} hver måned`}); }
     if (b.fixed.length) out.push({k: 'flyt:' + b.key, t: `Flyt de faste betalinger til ${b.name} (Betalingsservice): ${b.fixed.map(f => esc(f.name)).join(', ')}`});
   });
   return out;
@@ -1545,8 +1591,9 @@ function bankHtml(where){
     <table class="plan">${tl.map(t => `<tr class="go" data-act="bank-info" data-k="${t.k}"><td>${esc(srcName())} → <b>${esc(t.name)}</b></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
       <tr><td class="muted small">I alt hver måned</td><td class="r muted small">${kr(sum)}</td></tr></table>
     <button class="btn soft small" style="margin-top:10px" data-act="bal-open">✍️ Skriv saldo på kontiene</button>
-    ${totals().rest >= 1 ? `<p class="tiny muted" style="margin:8px 0 0">Resten, ca. ${kr(Math.round(totals().rest))}, bliver stående på ${esc(srcName())} som luft.</p>` : ''}
+    ${twoAdults() ? '' : totals().rest >= 1 ? `<p class="tiny muted" style="margin:8px 0 0">Resten, ca. ${kr(Math.round(totals().rest))}, bliver stående på ${esc(srcName())} som luft.</p>` : ''}
   </div>
+  ${twoAdults() ? perPersonPlan() : ''}
   ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på budgetkontoen, så sæt gerne et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
   <h2>4. Tjekliste <span class="pill ${done === cl.length ? 'ok' : ''}">${done} af ${cl.length}</span></h2>
   <div class="card">${cl.map(c => `<div class="chk ${S.checklist[c.k] ? 'done' : ''}" data-act="chk" data-k="${c.k}"><div class="box">${S.checklist[c.k] ? '✓' : ''}</div><div class="t small">${c.t}</div></div>`).join('')}</div>
@@ -1561,7 +1608,7 @@ function wBank(){
 
 /* ======================= HOVEDSKÆRM ======================= */
 function viewMain(){
-  const v = ({hjem: vHome, overblik: vOverview, konto: vAccount, droemme: vDreams, historik: vHistory, mere: vMore, bank: vBankMain, juster: vAdjust, backup: vBackup, paamind: vReminder, aar: vYear, post: vPost, rapport: vReport, afstem: vRecon, funk: vFeatures})[UI.tab] || vHome;
+  const v = ({hjem: vHome, overblik: vOverview, konto: vAccount, droemme: vDreams, historik: vHistory, mere: vMore, bank: vBankMain, juster: vAdjust, backup: vBackup, husstand: vHousehold, paamind: vReminder, aar: vYear, post: vPost, rapport: vReport, afstem: vRecon, funk: vFeatures})[UI.tab] || vHome;
   const tabs = [['hjem','🏡','Hjem'],['overblik','📊','Overblik'],['mere','⚙️','Mere']];
   const mainTab = ['bank','juster','backup','paamind','aar','rapport','afstem','funk'].includes(UI.tab) ? 'mere' : ['droemme','historik','konto'].includes(UI.tab) ? 'overblik' : UI.tab === 'post' ? (UI.postBack === 'rapport' ? 'mere' : UI.postBack || 'hjem') : UI.tab;
   return `<div class="wrap">${v()}</div>
@@ -1618,6 +1665,7 @@ function homeGroups(){
   g.push({key: 'hverdag', name: ACC.hverdag.name, ic: '🛒', acc: mad ? accOf(mad) : 'hverdag', def: 'dagligvarer', tags: [...TAGS.hverdag, ...(h.pet ? TAGS.pet : [])]});
   if (!funUnused()) g.push({key: 'tantfjas', name: 'Fornøjelser', ic: '☕', acc: 'tantfjas', tags: TAGS.tantfjas});
   activeItems().filter(it => it.kind === 'var' && it.person).forEach(it => {
+    if (S.sync && ['a1', 'a2'].includes(it.person) && it.person !== myPerson()) return;
     const kid = !['a1', 'a2'].includes(it.person);
     g.push({key: 'p:' + it.id, name: personName(it.person), sub: it.name, ic: it.ic, acc: accOf(it), item: it.id, tags: kid ? TAGS.kid : TAGS.lomme,
       hint: kid ? 'Tøj, sko, fritid, udflugter og det, barnet ellers skal have.' : 'Dine egne penge: café, takeaway, shopping, tøj, hobby. Vælg hvad det var – så kan du se i månedsrapporten, hvad pengene går til.'});
@@ -1972,7 +2020,7 @@ function vHome(){
       <div class="hb"><i class="${left < 0 ? 'over' : ''}" style="width:${pct}%"></i><b style="left:${(el * 100).toFixed(1)}%"></b></div>
       <div class="top" style="margin-top:5px"><span class="sub" style="margin:0">${budget > 0 ? `${krs(spent)} af ${kr(budget)}` : `${kr(spent)} brugt · sidste måneds overforbrug er trukket fra`}</span><span class="st ${cls}">${txt}</span></div></button>`; };
   const accMini = id => { const st = accStatus(id); return mini('acc-open', `data-id="${id}"`, ACC[id].icon, ACC[id].name, st.spent, st.budget); };
-  const pRows = postsFor(curPeriod().key, false).filter(r => r.key.startsWith('i:') && (itemById(r.key.slice(2)) || {}).person);
+  const pRows = postsFor(curPeriod().key, false).filter(r => { if (!r.key.startsWith('i:')) return false; const pp = (itemById(r.key.slice(2)) || {}).person; return pp && !(S.sync && (pp === 'a1' || pp === 'a2') && pp !== myPerson()); });
   const fs = foodStatus(), hasRes = reserveItems().length > 0;
   const row = (act, attr, ic, name, st) => { const spent = st.spent, budget = st.budget, left = budget - spent, pct = budget > 0 ? Math.min(100, Math.max(0, spent / budget * 100)) : (spent > 0 ? 100 : 0), [cls] = pace(spent, budget);
     return `<button class="hr" data-act="${act}" ${attr}><span class="n">${ic} ${esc(name)}</span><span class="hb"><i class="${cls}" style="width:${pct}%"></i><b style="left:${(el * 100).toFixed(1)}%"></b></span><span class="v">${left < 0 ? '−' + kr(-left) : kr(left)}</span></button>`; };
@@ -2002,7 +2050,7 @@ function vHome(){
   const pick = C.find(x => x[1]);
   const slot = pick ? {pos: pick[3] || 'top', html: pick[2]()} : {pos: '', html: ''};
   return `
-  <div class="between" style="margin-bottom:4px"><h1 style="font-size:25px;margin:0">Hej${S.name ? ' ' + esc(firstName(S.name)) : ''}</h1><span class="pill" style="white-space:nowrap">${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til løn</span></div>
+  <div class="between" style="margin-bottom:4px"><h1 style="font-size:25px;margin:0">Hej${S.sync && S.sync.me === 'a2' ? ' ' + esc(personName('a2')) : S.name ? ' ' + esc(firstName(S.name)) : ''}</h1><span class="pill" style="white-space:nowrap">${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til løn</span></div>
   <div class="hero">
     ${d.st.budget > 0 ? `<div class="lbl">Du kan bruge cirka</div><div class="big">${kr(Math.max(0, d.perDay))}</div><div class="msg">om dagen på fornøjelser · ${esc(shortMsg(d))}</div>`
       : `<div class="lbl">Tilbage til løn</div>`}
@@ -2048,7 +2096,7 @@ function vOverview(){
   ${feat('bank') ? envelopesHtml() : ''}
   ${(() => { const rows = postsFor(p.key, false); UI.postPk = null; UI.postBack = 'overblik';
     const own = r => { const it = r.key.startsWith('i:') ? itemById(r.key.slice(2)) : null; return !!it && (it.person || it.id === 'diverse') && accOf(it) === 'hverdag'; };
-    const ownRows = rows.filter(own).filter(r => r.budget > 0 || r.spent > 0);
+    const ownRows = rows.filter(own).filter(r => r.budget > 0 || r.spent > 0).filter(r => { const pp = itemById(r.key.slice(2)).person; return !(S.sync && (pp === 'a1' || pp === 'a2') && pp !== myPerson()); });
     return accs.map(a => { const s = a.id === 'hverdag' ? foodStatus() : accStatus(a.id); const sub = rows.filter(r => r.acc === a.id && !own(r));
       const show = a.id === 'tantfjas' || !feat('posts') ? [] : sub.filter(r => r.budget > 0 || r.spent > 0);
       return `<div class="card" style="padding:6px 16px 10px">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`, s)}${show.length > 1 || (show.length === 1 && show[0].budget < s.budget - 1) ? show.map(r => postRow(r, {sub: true})).join('') : ''}</div>`; }).join('')
@@ -2306,6 +2354,7 @@ function vMore(){
     ${feat('tools') && closedKeys().length < 3 ? `<div class="li" data-act="tab" data-tab="juster"><div class="ic">🎯</div><div class="grow">Justér efter virkeligheden<div class="tiny muted">Sammenlign budget med det, du faktisk brugte</div></div>›</div>` : ''}
     <div class="li" data-act="plan-open"><div class="ic">🧭</div><div class="grow">Lav næste års budget<div class="tiny muted">Gå posterne igennem med det, du faktisk har brugt</div></div>›</div>
     <div class="li" data-act="xl-menu"><div class="ic">📊</div><div class="grow">Excel<div class="tiny muted">Hent budgettet som Excel – ret det – og upload det igen</div></div>›</div>
+    <div class="li" data-act="tab" data-tab="husstand"><div class="ic">👥</div><div class="grow">Del med husstanden<div class="tiny muted">${S.sync ? `Delt · synkroniseret ${ago(S.sync.last)}` : 'Brug budgettet på to telefoner'}</div></div>›</div>
     <div class="li" data-act="tab" data-tab="backup"><div class="ic">☁️</div><div class="grow">Backup og ny telefon<div class="tiny muted">${c ? 'Automatisk backup er slået til' : 'Ingen automatisk backup'}</div></div>›</div>
   </div>
   <div class="card">
@@ -3223,6 +3272,12 @@ const ACT = {
     save(); rerenderKeep(); },
   'env-rename': el => openEnvRename(el.dataset.k),
   'plan-open': openPlan,
+  'hh-create': syncCreate, 'hh-fetch': syncJoinFetch, 'hh-join': el => syncJoin(el.dataset.p), 'hh-leave': syncLeave,
+  'hh-sync': async () => { toast('Synkroniserer …'); const ok = await syncNow(); toast(ok ? 'Synkroniseret.' : (S.sync.err || 'Det lykkedes ikke.')); rerenderKeep(); },
+  'hh-copy': () => copyText(S.sync.code),
+  'split-edit': () => openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`),
+  'split-done': () => { closeSheet(); rerenderKeep(); },
+  'split-mode': el => { S.split = {...(S.split || {}), mode: el.dataset.v}; save(); if (document.querySelector('.sheet.open [data-act=split-done]')) openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`); else rerenderKeep(); },
   'plan-set': el => { $('#planAmt').value = el.dataset.v; },
   'plan-next': () => { const P = UI.plan, it = itemById(P.list[P.i]), v = parseAmount($('#planAmt').value); if (!isNaN(v) && v >= 0) { if (v !== it.amount) P.ch[it.id] = Math.round(v); else delete P.ch[it.id]; } P.i++; planStep(); },
   'plan-back': () => { if (UI.plan.i > 0){ UI.plan.i--; planStep(); } },
@@ -3266,7 +3321,7 @@ const ACT = {
   'dream-new': () => { ACT['dream-add'](); UI.edit = true; UI.screen = 'wizard'; S.step = steps().indexOf('droemme'); render(); },
   'dream-edit': () => { UI.edit = true; UI.screen = 'wizard'; S.step = steps().indexOf('droemme'); render(); },
   'entry-edit': el => openEntryEdit(el.dataset.id),
-  'entry-save': el => { const e = S.entries.find(x => x.id === el.dataset.id); const a = parseAmount($('#eeAmt').value); if (!(a > 0)) return; e.amount = a; e.note = $('#eeNote').value.trim();
+  'entry-save': el => { const e = S.entries.find(x => x.id === el.dataset.id); const a = parseAmount($('#eeAmt').value); if (!(a > 0)) return; e.amount = a; e.mt = Date.now(); e.note = $('#eeNote').value.trim();
     const dv = $('#eeDate') && $('#eeDate').value; if (dv && dv !== iso(new Date(e.ts))){ const d = fromIso(dv); d.setHours(12); e.ts = d.getTime(); e.p = periodFor(d).key; } save(); closeSheet(); rerenderKeep(); toast('Rettet.'); },
   'entry-del': el => { removeEntry(el.dataset.id); closeSheet(); toast('Slettet.'); },
   'close-period': el => closePeriod(el.dataset.old, el.dataset.cur),
@@ -3299,11 +3354,15 @@ async function copyText(t){ try { await navigator.clipboard.writeText(t); toast(
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
-  const fn = ACT[el.dataset.act]; if (fn){ e.preventDefault(); fn(el, e); }
+  const fn = ACT[el.dataset.act]; if (!fn) return;
+  if (syncLocked() && LOCKED_ACT.test(el.dataset.act)){ e.preventDefault(); return toast(`🔒 Budgettet styres af ${esc(personName(S.lock.by))}. Du kan skrive køb ind, men ikke ændre budgettet.`); }
+  e.preventDefault(); fn(el, e);
 });
+const LOCKED_ACT = /^(edit-open|edit-bolig|plan-open|plan-apply|adjust|split-|item-|inc-|bank-(preset|split|card|del|move|select)|env-|ca-|bal-|pot-|dream-|buf-)/;
 document.addEventListener('input', e => {
   const el = e.target, t = el.dataset.in; if (!t) return;
   if (t === 'post-search'){ filterPick(el.value); return; }
+  if (t === 'split-a1'){ const v = parseAmount(el.value); S.split = {...(S.split || {}), a1: isNaN(v) ? 0 : v}; save(); const b = $('#splitSum'); if (b) b.innerHTML = splitSum(); return; }
   if (t === 'name'){ S.name = el.value.trim(); save(); return; }
   if (t === 'kid'){ const k = S.household.kids[Number(el.dataset.i)]; k[el.dataset.f] = el.value; save(); return; }
   if (t === 'billstart'){ S.billStart = S.billStart || {}; S.billStart[el.dataset.id] = parseAmount(el.value); save(); return; }
@@ -3322,6 +3381,7 @@ document.addEventListener('change', e => {
   if (el.dataset.in === 'billstart'){ rerenderKeep(); return; }
   const t = el.dataset.ch; if (!t) return;
   const id = el.dataset.id;
+  if (t === 'hh-lock'){ S.lock = el.checked ? {on: true, by: S.sync.me} : {on: false}; save(); rerenderKeep(); return; }
   if (t === 'tag-hide'){ S.tagHide = S.tagHide || {}; const h = S.tagHide[UI.grp] = S.tagHide[UI.grp] || [], i = h.indexOf(id); if (el.checked && i >= 0) h.splice(i, 1); else if (!el.checked && i < 0) h.push(id); save(); openTagEdit(UI.grp); return; }
   if (t === 'item-on'){ const it = itemById(id); it.on = el.checked; it._set = true; UI.chkOff = UI.chkOff || new Set(); UI.chkOff.add(id); }
   else if (t === 'item-freq'){ const it = itemById(id); it.freq = el.value; it.touched = true; }
@@ -3351,10 +3411,131 @@ document.addEventListener('keydown', e => {
   if (e.target.id === 'amt' || e.target.id === 'note'){ const b = document.querySelector('[data-act="spend-save"]'); if (b){ e.preventDefault(); saveSpend(b.dataset.id); return; } const g = document.querySelector('[data-act="group-save"]'); if (g){ e.preventDefault(); saveGroup(g.dataset.g); } }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible'){ if (UI.screen === 'main' && !$('#sheet').classList.contains('show')){ render(); checkRollover(); } }
+  if (document.visibilityState === 'visible'){ if (S.sync) syncNow(); if (UI.screen === 'main' && !$('#sheet').classList.contains('show')){ render(); checkRollover(); } }
   else if (S.backup.cloud && cloudTimer){ clearTimeout(cloudTimer); cloudPush(); }
 });
 
+/* ---------- del med husstanden (synkronisering) ---------- */
+const SYNC_LOCAL = ['sync', 'backup', 'features', 'news', 'snooze', 'tagUse', 'tagHintDay', 'checklist', 'bankAck', 'entries', 'step', 'quick', 'setupDone', 'reconAsked', 'reconOk'];
+const isPrivateEntry = e => { const it = itemById(e.item); return twoAdults() && !!it && it.kind === 'var' && (it.person === 'a1' || it.person === 'a2'); };
+const myPerson = () => (S.sync && S.sync.me) || 'a1';
+function sharedCfg(){ const o = {}; Object.keys(S).forEach(k => { if (!SYNC_LOCAL.includes(k)) o[k] = S[k]; }); return o; }
+function cfgHash(){ const t = JSON.stringify(sharedCfg()); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); }
+const syncLocked = () => !!(S.sync && S.lock && S.lock.on && S.lock.by !== S.sync.me);
+async function encryptObj(key, obj){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, key, new TextEncoder().encode(JSON.stringify(obj))));
+  return JSON.stringify({v: 2, iv: b64(iv), ct: b64(ct), t: Date.now()});
+}
+function newHouseCode(){ const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(12)); const c = [...r].map(x => A[x % A.length]).join(''); return c.slice(0, 4) + '-' + c.slice(4, 8) + '-' + c.slice(8); }
+function mergeShared(R){
+  const c = S.sync, known = new Set(c.known || []), local = S.entries, gone = {...(R && R.gone || {}), ...(c.gone || {})}, now = Date.now();
+  if (R){
+    const rIds = new Set(R.entries.map(e => e.id));
+    known.forEach(id => { if (!local.some(e => e.id === id) && !gone[id]) gone[id] = now; });
+    const byId = new Map(); R.entries.forEach(e => { if (!gone[e.id]) byId.set(e.id, e); });
+    local.forEach(e => { if (gone[e.id]) return; if (isPrivateEntry(e)) { byId.set(e.id, e); return; }
+      const r = byId.get(e.id); if (!r || (e.mt || 0) > (r.mt || 0)) byId.set(e.id, e); });
+    let cfgChanged = false, clash = false;
+    const remoteNewer = (R.cfgAt || 0) > (c.cfgAt || 0), localDirty = (c.cfgAt || 0) > (c.seenAt || 0), remoteDirty = (R.cfgAt || 0) > (c.seenAt || 0);
+    if ((remoteNewer || syncLocked()) && R.cfg){
+      if (localDirty && remoteDirty && !syncLocked()) clash = true;
+      Object.keys(S).forEach(k => { if (!SYNC_LOCAL.includes(k) && !(k in R.cfg)) delete S[k]; });
+      Object.assign(S, R.cfg); c.cfgAt = R.cfgAt; c.hash = cfgHash(); cfgChanged = true;
+    }
+    const before = JSON.stringify(local.map(e => e.id + ':' + (e.mt || 0)));
+    S.entries = [...byId.values()].sort((a, b) => a.ts - b.ts);
+    const changed = cfgChanged || before !== JSON.stringify(S.entries.map(e => e.id + ':' + (e.mt || 0)));
+    Object.keys(gone).forEach(id => { if (now - gone[id] > 120 * DAY) delete gone[id]; });
+    c.gone = gone; c.seenAt = Math.max(c.cfgAt || 0, R.cfgAt || 0);
+    c.known = S.entries.filter(e => !isPrivateEntry(e)).map(e => e.id);
+    return {changed, clash, by: R.by};
+  }
+  c.known = S.entries.filter(e => !isPrivateEntry(e)).map(e => e.id); c.seenAt = c.cfgAt || 0;
+  return {changed: false};
+}
+let syncTimer = null, syncBusy = false, syncAgain = false;
+function scheduleSync(ms = 1500){ clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(), ms); }
+async function syncNow(){
+  const c = S.sync; if (!c) return false;
+  if (syncBusy){ syncAgain = true; return false; }
+  syncBusy = true;
+  try {
+    const k = await deriveKeys(c.code);
+    const r = await fetch('api/backup/' + k.id, {cache: 'no-store'});
+    let R = null;
+    if (r.ok) R = await decryptBlob(k.key, await r.text());
+    else if (r.status !== 404) throw new Error(r.status === 405 ? 'Synkronisering er ikke sat op i Cloudflare.' : 'Kunne ikke hente (' + r.status + ').');
+    if (R && R.v !== 2) throw new Error('Koden hører til en backup, ikke en husstand.');
+    const res = mergeShared(R);
+    const body = await encryptObj(k.key, {v: 2, cfgAt: c.cfgAt || Date.now(), cfg: sharedCfg(), entries: S.entries.filter(e => !isPrivateEntry(e)), gone: c.gone || {}, by: c.me, names: {a1: personName('a1'), a2: personName('a2')}});
+    const w = await fetch('api/backup/' + k.id, {method: 'PUT', headers: {'content-type': 'application/json', 'x-write-token': k.token}, body});
+    if (!w.ok) throw new Error('Kunne ikke gemme (' + w.status + ').');
+    c.last = Date.now(); c.err = null; c.seenAt = c.cfgAt;
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {}
+    if (res.changed){ syncPersons(); applyEnvNames(); if (UI.screen === 'main' && !$('#sheet').classList.contains('show')) render(); }
+    if (res.clash) toast(`Budgettet blev også ændret på ${esc(personName(res.by || 'a2'))}s telefon. Den nyeste ændring er gemt.`);
+    return true;
+  } catch (e) {
+    c.err = /Failed to fetch|NetworkError|Load failed/i.test(e.message) ? 'Ingen forbindelse – prøver igen.' : e.message;
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (x) {}
+    return false;
+  } finally { syncBusy = false; if (syncAgain){ syncAgain = false; scheduleSync(800); } if (UI.tab === 'husstand' && UI.screen === 'main' && !$('#sheet').classList.contains('show')) rerenderKeep(); }
+}
+setInterval(() => { if (S.sync && document.visibilityState === 'visible') syncNow(); }, 30000);
+async function syncCreate(){
+  S.sync = {code: newHouseCode(), me: 'a1', owner: true, cfgAt: Date.now(), known: [], gone: {}};
+  S.sync.hash = cfgHash(); save(true);
+  const ok = await syncNow(); rerenderKeep(); toast(ok ? 'Husstanden er oprettet. Send koden til den anden.' : 'Husstanden er oprettet, men kunne ikke synkronisere endnu.');
+}
+async function syncJoinFetch(){
+  const code = normCode(($('#hhCode') || {}).value || ''); if (code.length < 12) return toast('Koden har 12 tegn.');
+  const btn = $('#hhGo'); if (btn){ btn.disabled = true; btn.textContent = 'Henter …'; }
+  try {
+    const k = await deriveKeys(code), r = await fetch('api/backup/' + k.id, {cache: 'no-store'});
+    if (!r.ok) throw new Error(r.status === 404 ? 'Fandt ingen husstand med den kode.' : 'Kunne ikke hente (' + r.status + ').');
+    const R = await decryptBlob(k.key, await r.text()); if (R.v !== 2) throw new Error('Koden hører til en backup, ikke en husstand.');
+    UI.join = {code, R};
+    openSheet(`<h3>Hvem er du?</h3><p class="small muted">Så viser appen dine egne lommepenge på denne telefon.</p>
+      <div class="btns" style="flex-direction:column">${['a1', 'a2'].map(p => `<button class="btn ${p === 'a2' ? '' : 'ghost'}" data-act="hh-join" data-p="${p}">${esc((R.names || {})[p] || (p === 'a1' ? 'Voksen 1' : 'Voksen 2'))}</button>`).join('')}</div>
+      <div class="card amber small" style="margin-top:12px"><p style="margin:0">Budgettet på denne telefon bliver erstattet af husstandens. Tag en backup først, hvis du vil gemme det.</p></div>`);
+  } catch (e) { toast(e.message.startsWith('Fandt') || e.message.startsWith('Kunne') || e.message.startsWith('Koden') ? e.message : 'Forkert kode eller ingen forbindelse.'); if (btn){ btn.disabled = false; btn.textContent = 'Hent husstanden'; } }
+}
+function syncJoin(p){
+  const J = UI.join; if (!J) return; const R = J.R;
+  Object.keys(S).forEach(k => { if (!SYNC_LOCAL.includes(k)) delete S[k]; });
+  Object.assign(S, migrate({...R.cfg, entries: R.entries, setupDone: true, _env2: true, _res1: true, _res2: true, _res3: true, _kid1: true, _roll1: true}));
+  Object.keys(R.cfg).forEach(k => { S[k] = R.cfg[k]; });
+  S.entries = R.entries; S.setupDone = true; S.lastPeriod = S.lastPeriod || curPeriod().key;
+  S.sync = {code: J.code, me: p, owner: false, cfgAt: R.cfgAt, seenAt: R.cfgAt, known: R.entries.map(e => e.id), gone: R.gone || {}};
+  S.sync.hash = cfgHash(); UI.join = null; save(true); syncPersons(); applyEnvNames();
+  closeSheet(); UI.screen = 'main'; UI.tab = 'hjem'; render(); toast(`Velkommen, ${esc(personName(p))}. I deler nu budgettet.`); syncNow();
+}
+function syncLeave(){
+  askConfirm('Stop med at dele budgettet på denne telefon? Tallene bliver liggende her, men opdateres ikke længere.', 'Stop deling', () => { S.sync = null; save(true); rerenderKeep(); toast('Delingen er stoppet på denne telefon.'); });
+}
+const ago = t => { if (!t) return 'aldrig'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'lige nu' : m < 60 ? `for ${m} min. siden` : m < 1440 ? `for ${Math.round(m / 60)} timer siden` : new Date(t).toLocaleDateString('da-DK'); };
+function vHousehold(){
+  const c = S.sync;
+  if (!c) return `${back()}<h1>Del med husstanden</h1>
+    <p class="lead">Er I to, der køber ind og bruger af de fælles konti? Så kan I have budgettet på begge telefoner – og se det samme.</p>
+    <div class="card"><p class="small" style="margin:0 0 6px"><b>Sådan virker det</b></p>
+      <p class="small" style="margin:0">• Køb dukker op hos den anden efter få sekunder.<br>• Lommepenge er private – de deles ikke.<br>• Alt er låst med jeres husstandskode, før det sendes. Ingen andre kan læse det.<br>• Det virker også uden net – det sendes, når der er forbindelse.</p></div>
+    ${twoAdults() ? '' : `<div class="card amber small"><p style="margin:0">Tip: Sæt husstanden til <b>To voksne</b> under Ret budgettet først, så får hver sine lommepenge og sin andel af de faste overførsler.</p></div>`}
+    <button class="btn mt" data-act="hh-create">Opret husstand</button>
+    <h2>Har du fået en kode?</h2><div class="card"><input id="hhCode" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.08em"><button class="btn mt" id="hhGo" data-act="hh-fetch">Hent husstanden</button></div>`;
+  return `${back()}<h1>Del med husstanden</h1>
+    <div class="card"><div class="between"><span class="small muted">Husstandskode</span><button class="btn link small" style="padding:0" data-act="hh-copy">Kopiér</button></div>
+      <div style="font-size:24px;font-weight:700;letter-spacing:.08em;margin:4px 0">${esc(normCode(c.code).replace(/(.{4})(?=.)/g, '$1-'))}</div>
+      <p class="tiny muted" style="margin:0">Send koden til den anden. Vedkommende åbner appen → Mere → Del med husstanden → "Har du fået en kode?". Hold koden for jer selv.</p></div>
+    <div class="card"><div class="between small"><span>Denne telefon tilhører</span><b>${esc(personName(c.me))}</b></div>
+      <div class="between small" style="margin-top:6px"><span>Sidst synkroniseret</span><span>${ago(c.last)}</span></div>
+      ${c.err ? `<p class="tiny" style="color:var(--warm);margin:6px 0 0">${esc(c.err)}</p>` : ''}
+      <button class="btn soft small" style="margin-top:10px" data-act="hh-sync">Synkronisér nu</button></div>
+    ${c.owner ? `<div class="card"><div class="between"><div class="small"><b>Kun jeg kan ændre budgettet</b><div class="tiny muted">Den anden kan stadig skrive køb ind</div></div>${rowToggle('hh-lock', 'x', !!(S.lock && S.lock.on))}</div></div>`
+      : (syncLocked() ? `<div class="card soft small"><p style="margin:0">🔒 Budgettet styres af ${esc(personName(S.lock.by))}. Du kan skrive køb ind, men ikke ændre budgettet.</p></div>` : '')}
+    <button class="btn ghost mt" data-act="hh-leave">Stop med at dele på denne telefon</button>`;
+}
 /* ---------- start ---------- */
 syncPersons();
 applyEnvNames();
@@ -3363,6 +3544,7 @@ render();
 checkRollover();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
+if (S.sync) setTimeout(() => syncNow(), 400);
 </script>
 </body>
 </html>
