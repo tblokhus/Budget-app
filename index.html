@@ -2489,6 +2489,7 @@ function vMore(){
   <div class="card">
     <div class="li" data-act="tab" data-tab="funk"><div class="ic">${LEVELS[(S.features || {}).level || 1].ic}</div><div class="grow">Funktioner<div class="tiny muted">${LEVELS[(S.features || {}).level || 1].name} · slå mere til, når du er klar</div></div>›</div>
     <div class="li" data-act="tour-again"><div class="ic">🧭</div><div class="grow">Vis rundvisningen igen<div class="tiny muted">En kort tur rundt i appen</div></div>›</div>
+    ${DEMO ? '' : `<div class="li" data-act="demo-open"><div class="ic">👀</div><div class="grow">Prøv et eksempel<div class="tiny muted">Enlig eller par · dit eget budget gemmes imens</div></div>›</div>`}
     <div class="li" data-act="tab" data-tab="paamind"><div class="ic">🔔</div><div class="grow">Daglig påmindelse<div class="tiny muted">Sådan sætter du den op på iPhone</div></div>›</div>
   </div>
   <div class="card">
