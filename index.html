@@ -204,10 +204,13 @@ tr.go td:first-child:after{content:' ›';color:var(--muted)}
 .srow:first-child{border-top:0}
 .bar.thin{height:6px;margin-top:6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chips.scroll2{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,auto);justify-content:start;overflow-x:auto;scrollbar-width:none;padding-bottom:2px;margin-inline:-2px;padding-inline:2px}
+.chips.scroll2::-webkit-scrollbar{display:none}
+.chips.scroll2 .chip{white-space:nowrap}
 .chip{border:1.5px solid var(--line);background:#fff;border-radius:20px;padding:8px 12px;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
 .chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .banner{display:flex;align-items:center;gap:10px;padding:10px 12px}
-.qbtn{min-height:58px;padding:12px}
+.qbtn{min-height:52px;padding:10px 12px}
 .mt{margin-top:16px}
 </style>
 </head>
@@ -2002,13 +2005,13 @@ function vHome(){
   <div class="between" style="margin-bottom:4px"><h1 style="font-size:25px;margin:0">Hej${S.name ? ' ' + esc(firstName(S.name)) : ''}</h1><span class="pill" style="white-space:nowrap">${d.dl} ${d.dl === 1 ? 'dag' : 'dage'} til løn</span></div>
   <div class="hero">
     ${d.st.budget > 0 ? `<div class="lbl">Du kan bruge cirka</div><div class="big">${kr(Math.max(0, d.perDay))}</div><div class="msg">om dagen på fornøjelser · ${esc(shortMsg(d))}</div>`
-      : `<div class="lbl">${esc(ACC.hverdag.name)}</div><div class="big">${kr(fs.left)}</div><div class="msg">tilbage til løn</div>`}
-    <div class="rows">${row('acc-open', 'data-id="hverdag"', ACC.hverdag.icon, ACC.hverdag.name, fs)}${funUnused() ? '' : row('acc-open', 'data-id="tantfjas"', ACC.tantfjas.icon, ACC.tantfjas.name, accStatus('tantfjas'))}${pRows.map(r => row('post-open', `data-k="${r.key}"`, r.ic, pRows.length > 1 ? r.short : 'Lommepenge', {spent: r.spent, budget: r.budget})).join('')}${hasRes ? `<button class="hr" data-act="res-open"><span class="n">🗓️ Sat til side</span><span class="hb" style="background:none"></span><span class="v">${reserveTotal() < 0 ? '−' + kr(-reserveTotal()) : kr(reserveTotal())}</span></button>` : ''}</div>
+      : `<div class="lbl">Tilbage til løn</div>`}
+    <div class="rows" ${d.st.budget > 0 ? '' : 'style="margin-top:4px"'}>${row('acc-open', 'data-id="hverdag"', ACC.hverdag.icon, ACC.hverdag.name, fs)}${funUnused() ? '' : row('acc-open', 'data-id="tantfjas"', ACC.tantfjas.icon, ACC.tantfjas.name, accStatus('tantfjas'))}${pRows.map(r => row('post-open', `data-k="${r.key}"`, r.ic, pRows.length > 1 ? r.short : 'Lommepenge', {spent: r.spent, budget: r.budget})).join('')}${hasRes ? `<button class="hr" data-act="res-open"><span class="n">🗓️ Sat til side</span><span class="hb" style="background:none"></span><span class="v">${reserveTotal() < 0 ? '−' + kr(-reserveTotal()) : kr(reserveTotal())}</span></button>` : ''}</div>
   </div>
   ${Date.now() - (S.created || 0) < 7 * DAY ? `<p class="tiny muted" style="margin:6px 2px 0">Beløbet er det, der er tilbage. Den lille streg viser, hvor langt du er i måneden – er bjælken kortere, ligger du godt.` : `<p class="tiny muted" style="margin:6px 2px 0">`} <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="overblik">Alle konti ›</button></p>
-  ${slot.html ? `<div style="margin-top:12px">${slot.html}</div>` : ''}
-  <h2 style="margin-top:16px">Hvad har du brugt?</h2>
+  <h2 style="margin-top:14px">Hvad har du brugt?</h2>
   <div class="qgrid">${tiles.join('')}</div>
+  ${slot.html ? `<div style="margin-top:14px">${slot.html}</div>` : ''}
 `;
 }
 /* konvolutter: hvad der (cirka) står på hver bankkonto lige nu */
@@ -2102,12 +2105,14 @@ function openGroup(k){
   UI.chip = top ? top.id : (G.tags.some(t => t.id === G.def) ? G.def : null); UI.grp = k; UI.nocatAsk = false;
   openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${head}</div></div></div>
     <input id="amt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
-    ${G.simple ? `<p class="small muted" style="margin:12px 0 0">${G.hint}</p>` : `<div class="chips" id="chips">${chipsHtml(G)}</div>
+    ${G.simple ? `<p class="small muted" style="margin:10px 0 0">${G.hint}</p>` : `<div class="chips ${G.tags.length > 5 ? 'scroll2' : ''}" id="chips">${chipsHtml(G)}</div>
     <div id="addTag"></div>
-    <p class="tiny muted" id="catHint" style="margin:6px 0 0">Vælg hvad det var – så kan du senere se, hvor pengene går hen.</p>`}
-    <input id="note" placeholder="${G.simple ? 'Note (valgfri) – f.eks. en bog eller hobby' : 'Note (valgfri)'}" style="margin-top:10px" enterkeyhint="done">
+    <p class="tiny muted" id="catHint" style="margin:4px 0 0"></p>`}
+    <button class="btn link small" style="padding:0;margin-top:8px" data-act="note-show" id="noteBtn">＋ Note</button>
+    <input id="note" placeholder="${G.simple ? 'Note – f.eks. en bog eller hobby' : 'Note'}" style="margin-top:8px;display:none" enterkeyhint="done">
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="group-save" data-g="${k}">Gem</button></div>`);
   if (UI.amtKeep){ $('#amt').value = UI.amtKeep; UI.amtKeep = ''; }
+  const on = document.querySelector('#chips .chip.on'); if (on && on.scrollIntoView) on.scrollIntoView({inline: 'center', block: 'nearest'});
   $('#amt').focus();
 }
 function openTagEdit(k){
@@ -3136,6 +3141,7 @@ const ACT = {
   'cash-open': openCash, 'cash-save': saveCash,
   'group-open': el => openGroup(el.dataset.g),
   'group-save': el => saveGroup(el.dataset.g),
+  'note-show': () => { const n = $('#note'); n.style.display = ''; $('#noteBtn').style.display = 'none'; n.focus(); },
   'tag-edit': () => { UI.amtKeep = ($('#amt') || {}).value || ''; openTagEdit(UI.grp); },
   'tag-done': () => openGroup(UI.grp),
   'tag-up': el => tagMove(UI.grp, el.dataset.id),
