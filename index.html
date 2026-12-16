@@ -1611,10 +1611,12 @@ function transferChanges(){
   const keys = new Set(now.map(t => t.k));
   Object.keys(ack).forEach(k => { if (!keys.has(k)) out.push({k, name: ack['_n:' + k] || k, amount: 0, old: ack[k], gone: true}); });
   const anyAck = Object.keys(ack).some(k => !k.startsWith('_n:'));
-  if (anyAck) now.forEach(t => { if (ack[t.k] === undefined) out.push({...t, old: 0, isNew: true}); });
+  const seenK = S.bankSeen || [];
+  if (anyAck) now.forEach(t => { if (ack[t.k] === undefined && !seenK.includes(t.k)) out.push({...t, old: 0, isNew: true}); });
   return out.filter(c => !c.k.startsWith('_n:'));
 }
-function ackTransfers(){
+const markSeen = () => { S.bankSeen = [...new Set([...(S.bankSeen || []), ...standingOrders().map(t => t.k)])]; };
+function ackTransfers(){ markSeen();
   const a = {}; standingOrders().forEach(t => { a[t.k] = t.amount; a['_n:' + t.k] = t.name; }); S.bankAck = a;
   standingOrders().forEach(t => { S.checklist['overf:' + t.k] = true; });
 }
@@ -1713,7 +1715,7 @@ function homeMessage(d){
 }
 const TG = (id, name, ic, item) => ({id, name, ic, item});
 const TAGS = {
-  hverdag: [TG('dagligvarer','Dagligvarer','🛒','mad'), TG('takeaway','Takeaway','🍜',null), {...TG('husholdning','Rengøring og toiletartikler','🧽','husholdning'), ifItem: true}, TG('apotek','Apotek','💊','medicin'), TG('hjem','Til hjemmet','🔨',null), TG('transport','Transport og billetter','🚌',null)],
+  hverdag: [TG('dagligvarer','Dagligvarer','🛒','mad'), TG('takeaway','Takeaway','🍜',null), {...TG('husholdning','Rengøring og toiletartikler','🧽','husholdning'), ifItem: true}, TG('apotek','Apotek','💊','medicin'), TG('hjem','Til hjemmet','🔨',null), TG('transport','Transport og billetter','🚌',null), TG('diverse','Diverse','📦','diverse')],
   pet: [TG('dyr','Kæledyr','🐾','dyrfoder')],
   tantfjas: [TG('cafe','Café','☕','cafe'), TG('takeaway','Takeaway','🍜','takeaway'), TG('restaurant','Restaurant','🍽️','takeaway'), TG('oplevelser','Biograf og oplevelser','🎬','oplevelser'), TG('shopping','Shopping','🛍️','smaating'), TG('gaver','Gaver','🎁','gaver')],
   pleje: [TG('frisor','Frisør','✂️','frisor'), TG('hudpleje','Hudpleje og produkter','🧴','hudpleje'), TG('tandlaege','Tandlæge','🦷','tandlaege'), TG('negle','Negle og skønhed','💅','negle'), TG('briller','Briller og linser','👓','briller'), TG('traening','Træning','🏃',null)],
@@ -1745,9 +1747,6 @@ function homeGroups(){
   });
   const pl = activeItems().filter(it => it.kind === 'var' && it.g === 'pleje');
   if (pl.length) g.push({key: 'pleje', name: 'Personlig pleje', ic: '🧴', acc: accOf(pl[0]), tags: TAGS.pleje.filter(t => !t.item || ['negle', 'briller'].indexOf(t.item) < 0 || pl.some(it => it.id === t.item))});
-  const dv = ownItem('diverse');
-  g.push({key: 'diverse', name: 'Diverse', ic: '📦', acc: dv ? accOf(dv) : mad ? accOf(mad) : 'hverdag', item: dv ? dv.id : undefined, tags: [], simple: true,
-    hint: dv ? 'Det, der ikke passer andre steder: batterier, frimærker, et gebyr, en indsamling. Trækkes fra din Diverse-post – ikke fra madpengene.' : 'Det, der ikke passer andre steder: batterier, frimærker, et gebyr, en indsamling. Trækkes fra ' + ACC.hverdag.name + '.'});
   const br = ownItem('braendstof');
   if (h.car && br) g.push({key: 'bil', name: 'Bil', ic: '🚗', acc: accOf(br), tags: TAGS.bil});
   g.forEach(x => { if (x.simple) return;
@@ -2237,7 +2236,7 @@ function chipsHtml(G){
   return G.tags.map(t => `<button class="chip ${UI.chip === t.id ? 'on' : ''}" data-act="chip" data-id="${t.id}">${t.ic || ''} ${esc(t.name)}</button>`).join('')
 ;
 }
-function openGroup(k){
+function openGroup(k, chip){
   const G = groupByKey(k); if (!G) return;
   const s = G.acc === 'hverdag' && !G.item ? foodStatus() : accStatus(G.acc);
   let head = `${ACC[G.acc].name === G.name ? '' : ACC[G.acc].name + ' · '}${s.left < 0 ? kr(-s.left) + ' over' : kr(s.left) + ' tilbage'}`;
@@ -2246,7 +2245,7 @@ function openGroup(k){
   else if (G.item && !(monthly(itemById(G.item)) > 0)) head = `${esc(itemById(G.item).name)} · sæt et beløb under Budget`;
   else if (G.item){ const pl = postLeft(itemById(G.item)), l = pl.left; head = `${l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'}${pl.carry ? ` · ${pl.carry > 0 ? 'inkl. ' + kr(pl.carry) + ' gemt' : kr(-pl.carry) + ' trukket'} fra før` : ' denne måned'}`; }
   const use = (S.tagUse || {})[k] || {}, top = G.tags.filter(t => use[t.id] > 0).sort((a, b) => use[b.id] - use[a.id])[0];
-  UI.chip = top ? top.id : (G.tags.some(t => t.id === G.def) ? G.def : null); UI.grp = k; UI.nocatAsk = false;
+  UI.chip = chip && G.tags.some(t => t.id === chip) ? chip : top ? top.id : (G.tags.some(t => t.id === G.def) ? G.def : null); UI.grp = k; UI.nocatAsk = false;
   openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${head}</div></div></div>
     <input id="amt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
     ${G.simple ? `<p class="small muted" style="margin:10px 0 0">${G.hint}</p>` : `<div class="chips ${G.tags.length > 5 ? 'scroll2' : ''}" id="chips">${chipsHtml(G)}</div>
@@ -2369,9 +2368,10 @@ function moreSheet(){
   const seen = new Set(), recent = [];
   for (let k = S.entries.length - 1; k >= 0 && recent.length < 3; k--){ const it = itemById(S.entries[k].item); if (it && it.on && it.kind === 'var' && it.id !== 'diverse' && !seen.has(it.id)){ seen.add(it.id); recent.push(it); } }
   const sec = (title, html) => html ? `<div class="pks"><div class="tiny muted" style="margin:14px 0 2px">${title}</div><div class="card" style="padding:4px 8px 4px 14px;margin:4px 0">${html}</div></div>` : '';
-  const resBy = bk => items.filter(it => isReserve(it) && itemBank(it) === bk).map(itRow).join('');
-  const daily = items.filter(it => !isReserve(it) && !savMapped(it) && itemBank(it) === 'forbrug' && !it.person);
-  const own = items.filter(it => !isReserve(it) && (savMapped(it) || itemBank(it) !== 'forbrug') && !it.person);
+  const rest = items.filter(it => !seen.has(it.id)); // det, der står under Senest brugt, gentages ikke længere nede
+  const resBy = bk => rest.filter(it => isReserve(it) && itemBank(it) === bk).map(itRow).join('');
+  const daily = rest.filter(it => !isReserve(it) && !savMapped(it) && itemBank(it) === 'forbrug' && !it.person);
+  const own = rest.filter(it => !isReserve(it) && (savMapped(it) || itemBank(it) !== 'forbrug') && !it.person);
   const pots = [buffer(), ...S.dreams.filter(d => d.pot && d.on), ...realDreams()].filter(d => d && (d.saved || 0) > 0);
   const dv = ownItem('diverse');
   return `<h3>Vælg post</h3>
@@ -2382,7 +2382,7 @@ function moreSheet(){
     ${sec('Løbende', daily.map(itRow).join(''))}
     ${sec('Fra egne konti', own.map(itRow).join(''))}
     ${sec('Brug af opsparing', pots.map(d => row(d.name || 'Opsparing', 'pot-use', `data-id="${d.id}"`, d.emoji || '💰', d.name || 'Opsparing', kr(d.saved || 0), 'sparet op')).join(''))}
-    ${sec('Passer ikke nogen post', row('diverse andet', 'group-open', 'data-g="diverse"', '📦', 'Diverse', dv && monthly(dv) > 0 ? (() => { const l = monthly(dv) - spentNow(dv); return l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'; })() : '', 'batterier, frimærker, gebyrer …'))}
+    ${sec('Passer ikke nogen post', row('diverse andet', 'group-open', 'data-g="hverdag" data-chip="diverse"', '📦', 'Diverse', dv && monthly(dv) > 0 ? (() => { const l = monthly(dv) - spentNow(dv); return l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'; })() : '', 'batterier, frimærker, gebyrer …'))}
     <p class="small muted pkn" style="margin:14px 0 0" hidden>Ingen poster passer. Brug Diverse.</p>
     <div class="btns" style="margin-top:12px"><button class="btn small soft" data-act="income-open">+ Penge ind</button><button class="btn small soft" data-act="move-open">Flyt mellem konti</button></div>
     <button class="btn ghost mt" data-act="sheet-close">Luk</button>`;
@@ -3330,7 +3330,7 @@ const ACT = {
   'recon-quick': quickRecon,
   'news-bank': el => { S.news = {...(S.news || {}), bank: false, env: false}; save(); if (el.dataset.go){ UI.tab = 'bank'; render(); window.scrollTo(0, 0); } else rerenderKeep(); },
   'cash-open': openCash, 'cash-save': saveCash,
-  'group-open': el => openGroup(el.dataset.g),
+  'group-open': el => openGroup(el.dataset.g, el.dataset.chip),
   'group-save': el => saveGroup(el.dataset.g),
   'note-show': () => { const n = $('#note'); n.style.display = ''; $('#noteBtn').style.display = 'none'; n.focus(); },
   'tag-edit': () => { UI.amtKeep = ($('#amt') || {}).value || ''; openTagEdit(UI.grp); },
@@ -3641,7 +3641,7 @@ function levelUpSheet(from, to){
     <p class="tiny muted">Du kan slå hver enkelt fra igen under Funktioner.</p><button class="btn mt" data-act="sheet-close">Godt</button>`);
 }
 /* ---------- del med husstanden (synkronisering) ---------- */
-const SYNC_LOCAL = ['tour', 'tips', 'privAcc', 'sync', 'backup', 'features', 'news', 'snooze', 'tagUse', 'tagHintDay', 'checklist', 'bankAck', 'entries', 'step', 'quick', 'setupDone', 'reconAsked', 'reconOk'];
+const SYNC_LOCAL = ['bankSeen', 'tour', 'tips', 'privAcc', 'sync', 'backup', 'features', 'news', 'snooze', 'tagUse', 'tagHintDay', 'checklist', 'bankAck', 'entries', 'step', 'quick', 'setupDone', 'reconAsked', 'reconOk'];
 const isPrivateEntry = e => { const it = itemById(e.item); return twoAdults() && !!it && it.kind === 'var' && (it.person === 'a1' || it.person === 'a2'); };
 const myPerson = () => (S.sync && S.sync.me) || 'a1';
 function sharedCfg(){ const o = {}; Object.keys(S).forEach(k => { if (!SYNC_LOCAL.includes(k)) o[k] = S[k]; }); return o; }
@@ -3923,6 +3923,7 @@ window.addEventListener('hashchange', () => { if (/^#demo(-par)?$|^#join-[A-Z0-9
 syncPersons();
 applyEnvNames();
 if (S.setupDone && !S._ackInit){ S.bankAck = S.bankAck || {}; try { standingOrders().forEach(t => { if (S.checklist['overf:' + t.k]){ S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; } }); if (S.checklist['overf:hverdag'] && S.bankAck.forbrug === undefined){ S.bankAck.forbrug = Math.round(totals().per.hverdag); S.bankAck['_n:forbrug'] = 'Hverdag'; } } catch (e) {} S._ackInit = true; save(); }
+if (S.setupDone && !S.bankSeen){ try { markSeen(); save(true); } catch (e) {} } // overførsler, der fandtes i forvejen, er ikke 'nye'
 render();
 if (S.tour === 'pending' && S.setupDone && UI.screen === 'main' && !/^#join-/i.test(location.hash || '')) setTimeout(() => { if (S.tour === 'pending' && !$('#sheet').classList.contains('show')) startTour(); }, 700);
 checkRollover();
