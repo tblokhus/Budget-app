@@ -1482,6 +1482,17 @@ function setItemBank(it, k){
   else { if (it.bank !== k) it.bankSince = Date.now(); it.bank = k; }
 }
 /* hvor meget en post på en opsparingskonto har til gode (+) eller har brugt for meget (−) */
+/* Overblik: det, der er sat til side (gaver, tandlæge, frisør …) – brugt denne måned og hvad der står klar */
+function reserveCard(pk){
+  const list = reserveItems(); if (!list.length) return '';
+  const rows = list.map(it => ({it, r: itemReserve(it), m: S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === it.id).reduce((x, e) => x + e.amount, 0)}))
+    .sort((a, b) => (b.m > 0) - (a.m > 0) || b.m - a.m || itemFull(a.it).localeCompare(itemFull(b.it), 'da'));
+  const tot = rows.reduce((x, o) => x + o.r.left, 0), used = rows.reduce((x, o) => x + o.m, 0);
+  return `<div class="card" style="padding:10px 16px">
+    <div class="between" style="margin-bottom:4px"><b>🗓️ Sat til side</b><b class="${tot < 0 ? 'neg' : ''}">${tot < 0 ? kr(-tot) + ' mangler' : kr(tot) + ' klar'}</b></div>
+    <p class="tiny muted" style="margin:0 0 6px">${used > 0 ? `${kr(used)} brugt denne måned. ` : ''}Pengene samles op måned for måned, så de er der, når regningen kommer.</p>
+    ${rows.map(({it, r, m}) => `<div class="li" style="padding:7px 0" data-act="res-item" data-id="${it.id}"><div class="ic" style="font-size:18px">${it.ic || '🗓️'}</div><div class="grow small" style="min-width:0">${esc(itemFull(it))}${m > 0 ? `<div class="tiny muted">${kr(m)} brugt denne måned</div>` : ''}</div><div class="small" style="white-space:nowrap;${r.left < 0 ? 'color:var(--warm)' : ''}">${r.left < 0 ? kr(-r.left) + ' over' : kr(r.left) + ' klar'}</div></div>`).join('')}</div>`;
+}
 function itemReserve(it){
   const res = isReserve(it), since = (res ? it.saveSince || S.resSince : it.bankSince) || S.created || Date.now(), start = res ? (it.saveStart || 0) : 0;
   let n = 1, q = periodFor(new Date(since)); const cur = curPeriod().key; let g = 0;
@@ -2201,7 +2212,8 @@ function vOverview(){
     return accs.map(a => { const s = a.id === 'hverdag' ? foodStatus() : accStatus(a.id); const sub = rows.filter(r => r.acc === a.id && !own(r));
       const show = a.id === 'tantfjas' || !feat('posts') ? [] : sub.filter(r => r.budget > 0 || r.spent > 0);
       return `<div class="card" style="padding:6px 16px 10px">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`, s)}${show.length > 1 || (show.length === 1 && show[0].budget < s.budget - 1) ? show.map(r => postRow(r, {sub: true})).join('') : ''}</div>`; }).join('')
-      + (ownRows.length ? `<div class="card" style="padding:6px 16px 10px">${ownRows.map(r => postRow(r)).join('')}</div>` : ''); })()}
+      + (ownRows.length ? `<div class="card" style="padding:6px 16px 10px">${ownRows.map(r => postRow(r)).join('')}</div>` : '')
+      + reserveCard(p.key); })()}
   <p class="tiny muted" style="margin-top:-2px">Øverst i hvert kort står hele kontoen. Under den står de poster, kontoen er delt op i. Tryk for at se, hvad pengene gik til.</p>
   ${feat('report') ? '<p class="center" style="margin:4px 0 0"><button class="btn link small" data-act="tab" data-tab="rapport">📊 Se månedsrapport ›</button></p>' : ''}
   <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="income-open">+ Penge ind</button>${feat('tools') ? '<button class="btn small soft" data-act="move-open">Flyt mellem konti</button>' : ''}${feat('recon') || feat('check') ? '<button class="btn small soft" data-act="recon-open">Afstem med banken</button>' : ''}</div>
