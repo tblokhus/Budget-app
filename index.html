@@ -3619,8 +3619,35 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------- rundvisning og tips ---------- */
+/* forklarende kort uden markering: hvordan appen tænker, og hvordan et par gør */
+function tourIdea(){
+  return `<div style="display:grid;gap:10px;margin-top:4px">
+    <div class="row" style="gap:10px;align-items:flex-start"><span style="font-size:22px">🏦</span><div><b>Hver krone har en plads.</b><div class="small muted">Budgettet fordeler lønnen på kuverter – regninger, mad, ${S.household.car ? 'bil, ' : ''}${(S.household.kids || []).length ? 'børn, ' : ''}opsparing.</div></div></div>
+    <div class="row" style="gap:10px;align-items:flex-start"><span style="font-size:22px">✍️</span><div><b>Du skriver det, du bruger.</b><div class="small muted">Det tager 5 sekunder og viser, hvad der er tilbage.</div></div></div>
+    <div class="row" style="gap:10px;align-items:flex-start"><span style="font-size:22px">🌱</span><div><b>Formålet</b><div class="small muted">At vide, at der er penge til det vigtige – uden at tænke over hver krone. Så de små udgifter ikke spiser drømmene, og så budgettet bliver bedre år for år.</div></div></div></div>`;
+}
+function tourCouple(){
+  const P = sharePlan() || {}, hub = esc(envName(HUB)), n1 = esc(personName('a1')), n2 = esc(personName('a2'));
+  const dest = transferList().filter(t => t.k !== HUB).slice(0, 3).map(t => esc(t.name));
+  const box = (t, strong) => `<div style="background:${strong ? 'var(--accent)' : 'var(--accent-soft)'};color:${strong ? '#fff' : 'var(--accent-d)'};border-radius:10px;padding:6px 8px;font-size:12.5px;font-weight:600;text-align:center;line-height:1.2">${t}</div>`;
+  const src = P.mode === 'joint' ? box('Jeres løn') : box(`${esc(gen(personName('a1')))} løn`) + box(`${esc(gen(personName('a2')))} løn`);
+  const how = {joint: 'I har fælles økonomi, så lønnen går samme sted ind.', equal: 'I betaler lige meget hver.', fixed: 'I betaler det, I har aftalt.', income: 'I betaler efter indkomst – den, der tjener mest, betaler mest.'}[P.mode || 'income'];
+  const lock = S.lock && S.lock.on ? (syncLocked() ? `🔒 ${esc(personName(S.lock.by))} styrer budgettet. Du skriver køb ind.` : '🔒 Kun du kan ændre budgettet. Den anden skriver køb ind.') : '';
+  const li = t => `<li style="margin:4px 0">${t}</li>`;
+  return `<div style="display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:6px;align-items:center;margin:8px 0 10px">
+      <div style="display:grid;gap:6px">${src}</div><span class="muted">→</span>${box(hub, true)}<span class="muted">→</span>
+      <div style="display:grid;gap:6px">${dest.map(d => box(d)).join('')}</div></div>
+    <ul class="small" style="margin:0;padding-left:18px">
+      ${li(`Hver betaler ét beløb ind på ${hub}. ${how}`)}
+      ${li(`${hub} sender pengene videre til de andre konti.`)}
+      ${li('Lommepengene bliver på egen konto – de er private.')}
+      ${li(S.sync ? 'I kan begge skrive køb ind. De dukker op hos den anden efter få sekunder.' : 'Del budgettet under Mere → Husstand, så I begge kan skrive køb ind.')}
+      ${ownPay() ? li('Betaler du fælles ting med dit eget kort, samles de under 💸 Til afregning.') : ''}
+      ${lock ? li(lock) : ''}</ul>`;
+}
 function tourSteps(){
   const st = [
+    {sel: null, t: 'Sådan virker appen', html: tourIdea()},
     {sel: '.hero', t: 'Tilbage til løn', d: 'Her kan du se, hvad der er tilbage, til lønnen kommer. Den lille streg viser, hvor langt du er i måneden – er bjælken kortere, ligger du godt.'},
     {sel: '.qgrid', t: 'Når du har brugt penge', d: 'Tryk på en knap, skriv beløbet og tryk Gem. Det tager 5 sekunder. Vælg gerne hvad det var – så kan du senere se, hvor pengene går hen.'},
     {sel: '.qbtn.more', t: 'Alt det andet', d: 'Tandlæge, gaver, Diverse og alle andre poster finder du her. Der er også en søgning.'},
@@ -3628,16 +3655,21 @@ function tourSteps(){
     {sel: 'nav.tabs [data-tab=mere]', t: 'Mere', d: 'Ret budgettet, banken og funktioner. Start enkelt – og slå mere til under Funktioner, når du er klar.'}
   ];
   if (ownPay()) st.splice(3, 0, {sel: '[data-act=owed-open]', t: '💸 Til afregning', d: 'Når du har betalt fælles ting med dit eget kort, kan du her se, hvad du skal overføre tilbage fra kuverterne.', opt: true});
-  if (S.sync) st.push({sel: '.hero', t: 'I deler budgettet', d: 'Køb dukker op hos den anden efter få sekunder. Dine lommepenge er private.'});
+  if (twoAdults()) st.splice(1, 0, {sel: null, t: S.sync ? 'Sådan gør I det sammen' : 'Sådan gør I det som par', html: tourCouple()});
   return st;
 }
 function startTour(){ if (UI.screen !== 'main') return; UI.tab = 'hjem'; render(); window.scrollTo(0, 0); UI.tourI = 0; S.tour = 'running'; showTourStep(); }
 function endTour(){ S.tour = 'done'; save(); const o = $('#tour'); if (o) o.remove(); }
 function showTourStep(){
   let o = $('#tour'); if (!o){ o = document.createElement('div'); o.id = 'tour'; document.body.appendChild(o); }
-  const steps = tourSteps().filter(x => !x.opt || document.querySelector(x.sel));
+  const steps = tourSteps().filter(x => !x.sel || !x.opt || document.querySelector(x.sel));
   if (UI.tourI >= steps.length) return endTour();
-  const S1 = steps[UI.tourI], el = document.querySelector(S1.sel);
+  const S1 = steps[UI.tourI], btns = `<div class="between"><button class="btn link small" style="padding:0" data-act="tour-skip">Spring over</button><button class="btn small" data-act="tour-next">${UI.tourI + 1 === steps.length ? 'Kom i gang' : 'Næste'}</button></div>`;
+  if (!S1.sel){ window.scrollTo(0, 0);
+    o.innerHTML = `<div style="position:fixed;inset:0;background:rgba(20,24,22,.62)"></div><div class="tour-card" style="top:50%;transform:translateY(-50%);max-height:calc(100vh - 40px);overflow:auto">
+      <div class="tiny muted">${UI.tourI + 1} af ${steps.length}</div><b style="font-size:17px">${S1.t}</b>${S1.html}<div style="margin-top:14px">${btns}</div></div>`;
+    return; }
+  const el = document.querySelector(S1.sel);
   if (!el){ UI.tourI++; return showTourStep(); }
   el.scrollIntoView({block: 'center'});
   setTimeout(() => {
@@ -3770,7 +3802,7 @@ function syncJoin(p){
   S.sync = {code: J.code, me: p, owner: false, cfgAt: R.cfgAt, seenAt: R.cfgAt, known: R.entries.map(e => e.id), gone: R.gone || {}};
   if (nm){ if (p === 'a2') S.household.partnerName = nm; else S.name = nm; }
   S.sync.hash = nm ? '' : cfgHash(); UI.join = null; S.tour = 'pending'; save(); syncPersons(); applyEnvNames();
-  closeSheet(); UI.screen = 'main'; UI.tab = 'hjem'; render(); toast(`Velkommen, ${esc(personName(p))}. I deler nu budgettet.`); syncNow();
+  UI.screen = 'main'; UI.tab = 'hjem'; render(); closeSheet(); toast(`Velkommen, ${esc(personName(p))}. I deler nu budgettet.`); syncNow();
 }
 function openJoin(code = ''){
   openSheet(`<h3>👥 Brug jeres fælles budget</h3>
@@ -3948,6 +3980,7 @@ syncPersons();
 applyEnvNames();
 if (S.setupDone && !S._ackInit){ S.bankAck = S.bankAck || {}; try { standingOrders().forEach(t => { if (S.checklist['overf:' + t.k]){ S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; } }); if (S.checklist['overf:hverdag'] && S.bankAck.forbrug === undefined){ S.bankAck.forbrug = Math.round(totals().per.hverdag); S.bankAck['_n:forbrug'] = 'Hverdag'; } } catch (e) {} S._ackInit = true; save(); }
 render();
+if (S.tour === 'pending' && S.setupDone && UI.screen === 'main' && !/^#join-/i.test(location.hash || '')) setTimeout(() => { if (S.tour === 'pending' && !$('#sheet').classList.contains('show')) startTour(); }, 700);
 checkRollover();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
