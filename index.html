@@ -1466,7 +1466,7 @@ function bankAccounts(){
   /* forklaringer */
   const names = list => [...new Set(list)].slice(0, 5).join(', ') + (list.length > 5 ? ' m.m.' : '');
   by.regninger.what = 'Faste regninger via Betalingsservice' + (by.regninger.fixed.length ? `: ${names(by.regninger.fixed.map(i => i.name))}` : '');
-  fb.what = `${salaryOnForbrug() ? 'Her lander lønnen. ' : ''}Dit betalingskort og Apple Pay til alt det daglige${fb.varIds.length > 1 ? ` – ${fb.varIds.map(id => ACC[id].name).join(', ')}` : ''}. Appen holder styr på, hvad der er til hvad.`;
+  fb.what = ownPay() ? 'Fælles kuvert til mad og det daglige. I betaler med jeres eget kort og afregner herfra.' : twoAdults() ? 'Jeres fælles kort og Apple Pay til mad og det daglige. Appen holder styr på, hvad der er til hvad.' : `${salaryOnForbrug() ? 'Her lander lønnen. ' : ''}Dit betalingskort og Apple Pay til alt det daglige${fb.varIds.length > 1 ? ` – ${fb.varIds.map(id => ACC[id].name).join(', ')}` : ''}. Appen holder styr på, hvad der er til hvad.`;
   ITEM_SPLIT.forEach(id => { const b = by[id]; if (!b) return; const fx = b.fixed.map(i => i.name), rare = b.items.filter(i => i.kind === 'var' && (i.freq || 'm') !== 'm').map(i => i.name), daily = b.items.filter(i => i.kind === 'var' && (i.freq || 'm') === 'm').map(i => i.name);
     b.what = [fx.length ? `Faste: ${names(fx)}` : '', rare.length ? `Sparer op til: ${names(rare)}` : '', b.card && daily.length ? `Med eget kort: ${names(daily)}` : ''].filter(Boolean).join(' · ') || ACC[id].desc; });
   out.forEach(b => { if (!b.custom) return; const c = customByKey(b.key) || {}; const nm = b.items.map(i => i.name);
@@ -1565,7 +1565,7 @@ function checklist(){
   const out = [], day = S.payday.mode === 'last' ? 'sidste hverdag i måneden' : `d. ${S.payday.day}.`;
   bankAccounts().forEach(b => {
     if (b.key === 'invest'){ S.invest.list.forEach(x => { if (!(x.monthly > 0)) return; out.push({k: 'opret:inv:' + x.id, t: `Opret investeringskontoen <b>${esc(x.name || 'Investering')}</b> (f.eks. aktiesparekonto i banken eller hos en netbank)`}); out.push({k: 'overf:inv:' + x.id, t: `Fast overførsel: <b>${kr(x.monthly)}</b> til ${esc(x.name || 'investeringskontoen')} hver måned`}); }); return; }
-    out.push({k: 'opret:' + b.key, t: `Opret kontoen <b>"${b.name}"</b>${b.key === 'forbrug' && salaryOnForbrug() ? ' – eller brug den konto, lønnen allerede går ind på' : ''}${b.card ? (b.key === 'forbrug' ? ' og flyt dit betalingskort, Apple Pay og MobilePay hertil' : ' og bestil et kort til den – læg det i Apple Pay') : b.pots.length ? ' (uden kort – det er opsparing)' : ''}`});
+    out.push({k: 'opret:' + b.key, t: `Opret kontoen <b>"${b.name}"</b>${b.key === 'forbrug' && salaryOnForbrug() ? ' – eller brug den konto, lønnen allerede går ind på' : ''}${ownPay() ? (b.pots.length ? ' (uden kort – det er opsparing)' : ' (uden kort – I betaler med jeres eget kort og afregner herfra)') : b.card ? (b.key === 'forbrug' ? (twoAdults() ? ' og bestil et fælles kort til den – læg det i Apple Pay hos jer begge' : ' og flyt dit betalingskort, Apple Pay og MobilePay hertil') : ' og bestil et kort til den – læg det i Apple Pay') : b.pots.length ? ' (uden kort – det er opsparing)' : ''}`});
     if (!(b.key === 'forbrug' && salaryOnForbrug())){ const r = twoAdults() ? (sharePlan().rows.find(x => x.k === b.key) || null) : null;
       out.push({k: 'overf:' + b.key, t: r ? `Faste overførsler til ${b.name}: <b>${kr(r.a1)}</b> fra ${esc(personName('a1'))}s lønkonto og <b>${kr(r.a2)}</b> fra ${esc(personName('a2'))}s` : `Fast overførsel: <b>${kr(b.amount)}</b> fra ${esc(srcName())} til ${b.name} hver måned`}); }
     if (b.fixed.length) out.push({k: 'flyt:' + b.key, t: `Flyt de faste betalinger til ${b.name} (Betalingsservice): ${b.fixed.map(f => esc(f.name)).join(', ')}`});
@@ -1589,7 +1589,7 @@ function bankHtml(where){
   <div class="seg">${Object.entries(BANK_PRESETS).map(([k, p]) => `<button class="${pre === k ? 'on' : ''}" data-act="bank-preset" data-v="${k}">${p.label}<div class="tiny" style="font-weight:400;opacity:.8">${p.sub}</div></button>`).join('')}</div>
   <div class="card" style="margin-top:10px">
     <div class="small" style="margin-bottom:4px"><b>Tilpas selv</b> <span class="tiny muted">– slå til for at give den sin egen konto i banken</span></div>
-    ${itemOpts.map(id => row(id, isOwn(id) ? `Egen konto${hasDaily(id) ? ` · <button class="pill ${hasOwnCard(id) ? 'ok' : ''}" style="border:0;cursor:pointer;font:inherit;font-size:12px" data-act="bank-card" data-id="${id}">${hasOwnCard(id) ? '💳 eget kort ✓' : '+ eget kort'}</button>` : ''}` : 'Daglige køb på Forbrug' + (activeItems().some(i => i.kind === 'fixed' && accOf(i) === id) ? ', faste regninger på Budgetkontoen' : ''))).join('')}
+    ${itemOpts.map(id => row(id, isOwn(id) ? `Egen konto${hasDaily(id) && !ownPay() ? ` · <button class="pill ${hasOwnCard(id) ? 'ok' : ''}" style="border:0;cursor:pointer;font:inherit;font-size:12px" data-act="bank-card" data-id="${id}">${hasOwnCard(id) ? '💳 eget kort ✓' : '+ eget kort'}</button>` : ''}` : 'Daglige køb på Forbrug' + (activeItems().some(i => i.kind === 'fixed' && accOf(i) === id) ? ', faste regninger på Budgetkontoen' : ''))).join('')}
     ${potOn('rejse') ? row('rejse', isOwn('rejse') ? 'Egen opsparingskonto til ferier' : `Samles på ${esc(envName('opsparing'))}`) : ''}
     ${nd ? row('droemme', isOwn('droemme') ? 'Egen konto til de store mål' : `Samles på ${esc(envName('opsparing'))}`) : ''}
     ${nd > 1 && isOwn('droemme') ? `<div class="item">${rowToggle('dream-split', 'x', !!S.dreamSplit)}<div><div class="iname">🌱 Én konto til hver drøm</div><div class="isub">${S.dreamSplit ? `${nd} drømmekonti` : 'Alle drømme på én konto'}</div></div></div>` : ''}
@@ -1597,7 +1597,7 @@ function bankHtml(where){
     ${anyCard ? `<p class="tiny muted" style="margin:8px 0 0">💡 Læg de ekstra kort i Apple Pay. Så vælger du bare det rigtige kort i Wallet, når du betaler.</p>` : ''}
   </div>
   <h2>2. Opret disse konti i banken</h2>
-  <div class="card" style="padding:10px 14px"><div class="item" style="grid-template-columns:auto 1fr">${rowToggle('sal-forbrug', 'x', salaryOnForbrug())}<div><div class="iname">Lønnen går ind på Forbrug-kontoen</div><div class="isub">${salaryOnForbrug() ? 'Samme konto til løn og kort – det har de fleste. Overførslerne sendes herfra.' : 'Du har en separat lønkonto, som pengene sendes videre fra.'}</div></div></div></div>
+  ${twoAdults() ? '' : `<div class="card" style="padding:10px 14px"><div class="item" style="grid-template-columns:auto 1fr">${rowToggle('sal-forbrug', 'x', salaryOnForbrug())}<div><div class="iname">Lønnen går ind på Forbrug-kontoen</div><div class="isub">${salaryOnForbrug() ? 'Samme konto til løn og kort – det har de fleste. Overførslerne sendes herfra.' : 'Du har en separat lønkonto, som pengene sendes videre fra.'}</div></div></div></div>`}
   <p class="small" style="margin:-4px 0 4px"><button class="btn link small" style="padding:0" data-act="ca-new">＋ Opret egen konto (f.eks. Ferie)</button></p>
   <p class="small" style="margin:-4px 0 8px"><button class="btn link small" style="padding:0" data-act="move-posts">↔ Vælg selv, hvilken konto der betaler hvad ›</button></p>
   <div class="card">
@@ -1610,8 +1610,10 @@ function bankHtml(where){
   <div class="card">
     <p class="tiny muted" style="margin:0 0 6px">Tryk på en linje for at se, hvad den består af.</p>
     <p class="small" style="margin:0 0 8px">Sæt dem op som <b>faste, automatiske overførsler</b> i netbanken – ${transferDay()}. Så flytter pengene sig selv, før du kan nå at bruge dem.</p>
-    <table class="plan">${tl.map(t => `<tr class="go" data-act="bank-info" data-k="${t.k}"><td>${esc(srcName())} → <b>${esc(t.name)}</b></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
-      <tr><td class="muted small">I alt hver måned</td><td class="r muted small">${kr(sum)}</td></tr></table>
+    ${twoAdults() ? `<table class="plan">${tl.map(t => `<tr class="go" data-act="bank-info" data-k="${t.k}"><td><b>${esc(t.name)}</b> <span class="tiny muted">i alt fra jer begge</span></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
+      <tr><td class="muted small">I alt hver måned</td><td class="r muted small">${kr(sum)}</td></tr></table><p class="tiny muted" style="margin:6px 0 0">Hvem der overfører hvad, står lige herunder.</p>`
+    : `<table class="plan">${tl.map(t => `<tr class="go" data-act="bank-info" data-k="${t.k}"><td>${esc(srcName())} → <b>${esc(t.name)}</b></td><td class="r"><b>${kr(t.amount)}</b></td></tr>`).join('')}
+      <tr><td class="muted small">I alt hver måned</td><td class="r muted small">${kr(sum)}</td></tr></table>`}
     <button class="btn soft small" style="margin-top:10px" data-act="bal-open">✍️ Skriv saldo på kontiene</button>
     ${twoAdults() ? '' : totals().rest >= 1 ? `<p class="tiny muted" style="margin:8px 0 0">Resten, ca. ${kr(Math.round(totals().rest))}, bliver stående på ${esc(srcName())} som luft.</p>` : ''}
   </div>
@@ -2136,7 +2138,7 @@ function vOverview(){
   ${feat('report') ? '<p class="center" style="margin:4px 0 0"><button class="btn link small" data-act="tab" data-tab="rapport">📊 Se månedsrapport ›</button></p>' : ''}
   <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="income-open">+ Penge ind</button>${feat('tools') ? '<button class="btn small soft" data-act="move-open">Flyt mellem konti</button>' : ''}${feat('recon') || feat('check') ? '<button class="btn small soft" data-act="recon-open">Afstem med banken</button>' : ''}</div>
   ${boligSum().m ? `<div class="card" style="padding:12px 16px;cursor:pointer" data-act="edit-bolig"><div class="between"><b>🏠 Bolig</b><b>${kr(boligSum().m)}/md</b></div><div class="tiny muted" style="margin-top:3px">${boligSum().pct !== null ? boligSum().pct + ' % af indtægten · ' : ''}betales fra ${esc(envName('regninger'))} · tryk for at rette</div></div>` : ''}
-  <h2>Drømme</h2>
+  <h2>${dreams.some(d => d.isBuffer || d.pot) ? 'Opsparing og drømme' : 'Drømme'}</h2>
   <div class="card" style="padding:6px 16px 10px">${dreams.map(dr => { const pct = dr.target ? Math.min(100, dr.saved / dr.target * 100) : 0;
     return `<div class="srow" data-act="tab" data-tab="droemme"><div class="between"><span>${dr.emoji} <b>${esc(dr.name || 'Drøm')}</b></span><span class="small muted">${dr.fixed ? kr(dr.saved) + ' sparet' : kr(dr.saved) + ' af ' + kr(dr.target)}</span></div><div class="bar thin"><i style="width:${pct}%"></i></div></div>`; }).join('')}</div>
   ${S.invest.on ? `<div class="card" style="padding:6px 16px">${S.invest.list.filter(x => x.monthly > 0).map(x => `<div class="between" style="padding:8px 0"><span>📈 <b>${esc(x.name || 'Investering')}</b></span><span class="small muted">${kr(x.monthly)} om måneden</span></div>`).join('')}</div>` : ''}
