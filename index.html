@@ -203,6 +203,11 @@ tr.go td:first-child:after{content:' ›';color:var(--muted)}
 .srow{padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
 .srow:first-child{border-top:0}
 .bar.thin{height:6px;margin-top:6px}
+details.fold{margin-top:16px;border-top:1px solid var(--line);padding-top:4px}
+details.fold>summary{cursor:pointer;font-weight:700;font-size:17px;padding:10px 0;list-style:none;display:flex;align-items:center;gap:8px}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::after{content:'›';margin-left:auto;transition:transform .2s;font-size:20px;opacity:.6}
+details.fold[open]>summary::after{transform:rotate(90deg)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .chips.scroll2{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,auto);justify-content:start;overflow-x:auto;scrollbar-width:none;padding-bottom:2px;margin-inline:-2px;padding-inline:2px}
 .chips.scroll2::-webkit-scrollbar{display:none}
@@ -547,6 +552,9 @@ const LEVELS = {1: {name: 'Start', ic: '🌱', sub: 'Det vigtigste – dagsbelø
 const FEATURES = [
   {k: 'posts', lvl: 2, ic: '🔵', name: 'Dine poster', desc: 'Se hver post for sig med en ring – Dagligvarer, Personlig pleje, børnene …'},
   {k: 'report', lvl: 2, ic: '📊', name: 'Månedsrapport', desc: 'Statistik og ros for hver måned – også bagud'},
+  {k: 'cats', lvl: 2, ic: '🏷️', name: 'Tilpas kategorier', desc: 'Egne kategorier på knapperne – og skjul dem, du ikke bruger'},
+  {k: 'money', lvl: 2, ic: '🪙', name: 'Pengene pr. post', desc: 'Vælg om en post starter forfra hver måned, gemmer resten eller spares op'},
+  {k: 'plan', lvl: 2, ic: '🧭', name: 'Indsigt og næste års budget', desc: 'Hvor budgettet holder, hvad der stiger – og en guide til næste års budget'},
   {k: 'check', lvl: 2, ic: '🔎', name: 'Ugens tjek', desc: 'Skriv saldoen fra banken én gang om ugen. Så fanger du glemte køb.'},
   {k: 'bank', lvl: 3, ic: '🏦', name: 'Konvolutter og faste overførsler', desc: 'Plan for konti og kort i banken – og besked, når overførslerne skal rettes'},
   {k: 'recon', lvl: 3, ic: '🧾', name: 'Fuld afstemning', desc: 'Afstem alle konti, med påmindelser i kalenderen'},
@@ -1160,6 +1168,7 @@ const reserveItems = () => activeItems().filter(isReserve);
 const canRoll = it => !!it && it.kind === 'var' && !offBudget(it);
 const itemMode = it => isReserve(it) ? 'save' : isRoll(it) ? 'roll' : 'month';
 function modeRow(it){
+  if (!feat('money')) return '';
   const three = canToggleReserve(it);
   if (!three && !canRoll(it)) return '';
   const opts = [['month', 'Pr. måned'], ['roll', 'Gem resten'], ...(three ? [['save', 'Spar op']] : [])], m = itemMode(it);
@@ -1585,7 +1594,7 @@ function bankHtml(where){
   const anyCard = ITEM_SPLIT.some(id => hasOwnCard(id));
   return `
   ${changesBanner(where)}
-  <h2>1. Hvilke konti vil du have?</h2>
+<!--S1-->  <h2>1. Hvilke konti vil du have?</h2>
   <p class="tiny muted" style="margin:-4px 0 8px">Konvolutter gør det let at se, hvad der står til børnene, bilen og ferien. Du bruger stadig ét kort til det daglige – resten fyldes op automatisk.</p>
   <div class="seg">${Object.entries(BANK_PRESETS).map(([k, p]) => `<button class="${pre === k ? 'on' : ''}" data-act="bank-preset" data-v="${k}">${p.label}<div class="tiny" style="font-weight:400;opacity:.8">${p.sub}</div></button>`).join('')}</div>
   <div class="card" style="margin-top:10px">
@@ -1597,7 +1606,7 @@ function bankHtml(where){
     ${!potOn('rejse') || !potOn('opsparing') ? `<p class="tiny muted" style="margin:8px 0 0">${[!potOn('rejse') ? '✈️ Rejse' : '', !potOn('opsparing') ? '💰 Opsparing' : ''].filter(Boolean).join(' og ')} er ikke slået til. <button class="btn link tiny" style="padding:0" data-act="pots-setup">Slå til ›</button></p>` : ''}
     ${anyCard ? `<p class="tiny muted" style="margin:8px 0 0">💡 Læg de ekstra kort i Apple Pay. Så vælger du bare det rigtige kort i Wallet, når du betaler.</p>` : ''}
   </div>
-  <h2>2. Opret disse konti i banken</h2>
+<!--S2-->  <h2>2. Opret disse konti i banken</h2>
   ${twoAdults() ? '' : `<div class="card" style="padding:10px 14px"><div class="item" style="grid-template-columns:auto 1fr">${rowToggle('sal-forbrug', 'x', salaryOnForbrug())}<div><div class="iname">Lønnen går ind på Forbrug-kontoen</div><div class="isub">${salaryOnForbrug() ? 'Samme konto til løn og kort – det har de fleste. Overførslerne sendes herfra.' : 'Du har en separat lønkonto, som pengene sendes videre fra.'}</div></div></div></div>`}
   <p class="small" style="margin:-4px 0 4px"><button class="btn link small" style="padding:0" data-act="ca-new">＋ Opret egen konto (f.eks. Ferie)</button></p>
   <p class="small" style="margin:-4px 0 8px"><button class="btn link small" style="padding:0" data-act="move-posts">↔ Vælg selv, hvilken konto der betaler hvad ›</button></p>
@@ -1607,7 +1616,7 @@ function bankHtml(where){
       ${acc.map(b => { const ev = (() => { try { const d = reconDefs().find(x => x.key === b.key); return d ? reconExpected(d) : null; } catch (e) { return null; } })(); return `<tr><td data-act="bank-info" data-k="${b.key}" style="cursor:pointer"><b>${b.icon} ${esc(b.name)}</b> <span class="muted">›</span>${ev !== null ? `<div class="tiny" style="color:var(--accent-d)">Står ca. ${kr(ev)}</div>` : ''}${b.card ? ' <span class="pill">💳 kort</span>' : ''}<div class="tiny muted">${esc(b.what)}</div></td><td class="r">${b.key.startsWith('dream:') ? '' : `<button class="btn link tiny" style="padding:0" data-act="env-rename" data-k="${b.key}">✏️ ${b.custom ? 'Ret' : 'Omdøb'}</button>`}</td></tr>`; }).join('')}
     </table>
   </div>
-  <h2>3. Faste overførsler hver måned</h2>
+<!--S3-->  <h2>3. Faste overførsler hver måned</h2>
   <div class="card">
     <p class="tiny muted" style="margin:0 0 6px">Tryk på en linje for at se, hvad den består af.</p>
     <p class="small" style="margin:0 0 8px">Sæt dem op som <b>faste, automatiske overførsler</b> i netbanken – ${transferDay()}. Så flytter pengene sig selv, før du kan nå at bruge dem.</p>
@@ -1620,7 +1629,7 @@ function bankHtml(where){
   </div>
   ${twoAdults() ? perPersonPlan() : ''}
   ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på budgetkontoen, så sæt gerne et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
-  <h2>4. Tjekliste <span class="pill ${done === cl.length ? 'ok' : ''}">${done} af ${cl.length}</span></h2>
+<!--S4-->  <h2>4. Tjekliste <span class="pill ${done === cl.length ? 'ok' : ''}">${done} af ${cl.length}</span></h2>
   <div class="card">${cl.map(c => `<div class="chk ${S.checklist[c.k] ? 'done' : ''}" data-act="chk" data-k="${c.k}"><div class="box">${S.checklist[c.k] ? '✓' : ''}</div><div class="t small">${c.t}</div></div>`).join('')}</div>
   <p class="tiny muted">Du behøver ikke gøre det hele i dag. Appen husker, hvad du har krydset af – og siger til, hvis beløbene skal rettes, når du ændrer budgettet.</p>`;
 }
@@ -1930,7 +1939,7 @@ function vReport(){
   <h1>Månedsrapport</h1>
   <select data-ch="rep-period" style="margin:6px 0 10px">${keys.map(x => { const q = periodFor(fromIso(x)); return `<option value="${x}" ${x === k ? 'selected' : ''}>${fmtDate(q.start)} – ${fmtDate(new Date(q.end - DAY))}${x === curPeriod().key ? ' (indtil nu)' : ''}</option>`; }).join('')}</select>
   ${reportHtml(monthReport(k), live)}
-  ${insightsHtml()}`;
+  ${feat('plan') ? insightsHtml() : ''}`;
 }
 function shortMsg(d){
   if (d.st.budget <= 0) return '';
@@ -2173,7 +2182,7 @@ function vAccount(){
 const backTo = () => `<button class="btn link" data-act="tab" data-tab="overblik">‹ Overblik</button>`;
 function chipsHtml(G){
   return G.tags.map(t => `<button class="chip ${UI.chip === t.id ? 'on' : ''}" data-act="chip" data-id="${t.id}">${t.ic || ''} ${esc(t.name)}</button>`).join('')
-    + `<button class="chip" data-act="tag-add" style="border-style:dashed">＋ Ny</button><button class="chip" data-act="tag-edit" style="border-style:dashed">✏️ Tilpas</button>`;
+    + (feat('cats') ? `<button class="chip" data-act="tag-add" style="border-style:dashed">＋ Ny</button><button class="chip" data-act="tag-edit" style="border-style:dashed">✏️ Tilpas</button>` : '');
 }
 function openGroup(k){
   const G = groupByKey(k); if (!G) return;
@@ -2382,15 +2391,11 @@ function vMore(){
   <h2 style="margin-top:14px">Budget</h2>
   <div class="card">
     <div class="li" data-act="edit-open"><div class="ic">✏️</div><div class="grow">Ret budgettet<div class="tiny muted">Indtægter, poster, konti og drømme</div></div>›</div>
+    ${feat('bank') || feat('recon') || feat('check') ? `<div class="li" data-act="tab" data-tab="bank"><div class="ic">🏦</div><div class="grow">Bank${transferChanges().length ? ' <span class="pill warn">ret overførsler</span>' : reconDue().length ? ' <span class="pill warn">afstem</span>' : ''}<div class="tiny muted">${feat('bank') ? 'Hvad der skal overføres – og passer det med banken?' : 'Passer det med banken?'}</div></div>›</div>` : ''}
     ${feat('report') ? `<div class="li" data-act="tab" data-tab="rapport"><div class="ic">📊</div><div class="grow">Månedsrapport<div class="tiny muted">Statistik og feedback for hver måned</div></div>›</div>` : ''}
-    <div class="li" data-act="plan-open"><div class="ic">🧭</div><div class="grow">Lav næste års budget<div class="tiny muted">Gå posterne igennem med det, du faktisk har brugt</div></div>›</div>
+    ${feat('plan') ? '' : '<!--'}<div class="li" data-act="plan-open"><div class="ic">🧭</div><div class="grow">Lav næste års budget<div class="tiny muted">Gå posterne igennem med det, du faktisk har brugt</div></div>›</div>${feat('plan') ? '' : '-->'}
     ${feat('tools') && closedKeys().length < 3 ? `<div class="li" data-act="tab" data-tab="juster"><div class="ic">🎯</div><div class="grow">Justér efter virkeligheden<div class="tiny muted">Sammenlign budget med det, du faktisk brugte</div></div>›</div>` : ''}
     ${feat('tools') ? `<div class="li" data-act="tab" data-tab="aar"><div class="ic">📅</div><div class="grow">Årsoverblik<div class="tiny muted">Hvornår kommer de store regninger?</div></div>›</div>` : ''}
-  </div>
-  <h2 style="margin-top:14px">Bank</h2>
-  <div class="card">
-    ${feat('bank') ? `<div class="li" data-act="tab" data-tab="bank"><div class="ic">🏦</div><div class="grow">Bank og overførsler${transferChanges().length ? ' <span class="pill warn">ret beløb</span>' : ''}<div class="tiny muted">Konti, faste overførsler og tjekliste · ${(() => { const cl = checklist(); return `${cl.filter(c => S.checklist[c.k]).length} af ${cl.length} klaret`; })()}</div></div>›</div>` : ''}
-    ${feat('recon') || feat('check') ? `<div class="li" data-act="tab" data-tab="afstem"><div class="ic">🔎</div><div class="grow">Afstem med banken${reconDue().length ? ' <span class="pill warn">tid til tjek</span>' : ''}<div class="tiny muted">${S.lastRecon ? 'Senest ' + fmtDate(new Date(S.lastRecon)) : 'Sammenlign med saldoen i banken'} · påmindelser</div></div>›</div>` : ''}
   </div>
   <h2 style="margin-top:14px">Husstand og data</h2>
   <div class="card">
@@ -2409,9 +2414,28 @@ function vMore(){
   <p class="tiny muted center">Mit budget · testversion</p>`;
 }
 const back = () => `<button class="btn link" data-act="tab" data-tab="mere">‹ Mere</button>`;
-function vBankMain(){ return `${back()}<h1>Bank og overførsler</h1><p class="lead">Hvilke konti du skal have, hvad der skal overføres hver måned, og din tjekliste.</p>
-  <button class="btn block" data-act="bal-open">✍️ Skriv, hvad der står på kontiene nu</button>
-  ${bankHtml('bank')}`; }
+function reconSummary(){
+  const defs = reconDefs(), due = new Set(reconDue().map(b => b.key));
+  return `<h2>Passer det med banken?</h2><div class="card" style="padding:4px 16px 12px">${defs.map(b => { let ev = null; try { ev = reconExpected(b); } catch (e) {} const last = ((S.reconBank || {})[b.key] || {}).ts;
+    return `<div class="between small" style="padding:8px 0;border-top:1px solid var(--line);gap:8px"><span>${b.icon} <b>${esc(b.name)}</b>${due.has(b.key) ? ' <span class="pill warn">nu</span>' : ''}<span class="tiny muted" style="display:block">${last ? 'afstemt ' + fmtDate(new Date(last)) : 'ikke afstemt endnu'}</span></span><span style="text-align:right">${ev !== null ? 'ca. <b>' + kr(Math.round(ev)) + '</b>' : '<span class="muted">–</span>'}</span></div>`; }).join('')}
+    <button class="btn block" style="margin-top:10px" data-act="recon-open">🔎 Afstem nu</button>
+    <p class="tiny muted" style="margin:6px 0 0">Tallet er det, appen regner med står på kontoen. Afstem, så fanger du glemte køb.</p></div>`;
+}
+function vBankMain(){
+  const full = feat('bank'), h = bankHtml('bank'), part = k => { const i = h.indexOf('<!--' + k + '-->'); if (i < 0) return ''; const j = h.indexOf('<!--S', i + 5); return h.slice(i, j < 0 ? h.length : j); };
+  const pre = h.slice(0, h.indexOf('<!--S1-->')), cl = checklist(), done = cl.filter(c => S.checklist[c.k]).length;
+  const s3 = part('S3').replace('<h2>3. Faste overførsler hver måned</h2>', '<h2>Overfør hver måned</h2>');
+  const s4 = part('S4').replace(/<h2>4\. Tjekliste[\s\S]*?<\/h2>/, '');
+  const rc = vRecon(), ri = rc.indexOf('<h2>Påmindelser</h2>'), reminders = ri >= 0 ? rc.slice(ri).replace('<h2>Påmindelser</h2>', '<h2>Påmindelser om afstemning</h2>') : '';
+  return `${back()}<h1>Bank</h1>
+  ${full ? pre + s3 : ''}
+  ${feat('recon') || feat('check') || full ? reconSummary() : ''}
+  ${full && done < cl.length ? `<details class="fold" data-f="start" ${(UI.folds || {}).start ? 'open' : ''}><summary>Kom i gang i banken <span class="pill">${done} af ${cl.length}</span></summary>${s4}</details>` : ''}
+  <details class="fold" data-f="tilpas" ${(UI.folds || {}).tilpas ? 'open' : ''}><summary>Tilpas konti</summary>
+    <button class="btn block soft" style="margin-top:10px" data-act="bal-open">✍️ Skriv, hvad der står på kontiene nu</button>
+    ${full ? part('S1').replace('<h2>1. Hvilke konti vil du have?</h2>', '<h2>Hvilke konti vil du have?</h2>') + part('S2').replace('<h2>2. Opret disse konti i banken</h2>', '<h2>Dine konti</h2>') : ''}
+    ${reminders}</details>`;
+}
 function vAdjust(){
   const keys = Object.keys(S.history).sort();
   const k = keys[keys.length - 1];
@@ -3414,6 +3438,7 @@ document.addEventListener('click', e => {
   e.preventDefault(); fn(el, e);
 });
 const LOCKED_ACT = /^(edit-open|edit-bolig|plan-open|plan-apply|adjust|split-|item-|inc-|bank-(preset|split|card|del|move|select)|env-|ca-|bal-|pot-|dream-|buf-)/;
+document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.f){ UI.folds = UI.folds || {}; UI.folds[d.dataset.f] = d.open; } }, true);
 document.addEventListener('input', e => {
   const el = e.target, t = el.dataset.in; if (!t) return;
   if (t === 'post-search'){ filterPick(el.value); return; }
