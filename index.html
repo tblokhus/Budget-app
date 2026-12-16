@@ -3698,12 +3698,12 @@ async function syncNow(){
     let R = null;
     if (r.ok) R = await decryptBlob(k.key, await r.text());
     else if (r.status === 404 && c.last){ c.err = 'Husstandskoden er skiftet eller slettet. Bed om en ny invitation – eller stop delingen.'; c.dead = true; try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} return false; }
-    else if (r.status !== 404) throw new Error(r.status === 405 ? 'Synkronisering er ikke sat op i Cloudflare.' : 'Kunne ikke hente (' + r.status + ').');
+    else if (r.status !== 404) throw new Error(r.status === 405 ? 'Deling virker kun i den rigtige app på mit-budget.pages.dev – ikke her.' : 'Kunne ikke hente (' + r.status + ').');
     if (R && R.v !== 2) throw new Error('Koden hører til en backup, ikke en husstand.');
     const res = mergeShared(R);
     const body = await encryptObj(k.key, {v: 2, cfgAt: c.cfgAt || Date.now(), cfg: sharedCfg(), entries: S.entries.filter(e => !isPrivateEntry(e)), gone: c.gone || {}, by: c.me, names: {a1: personName('a1'), a2: personName('a2')}, named: {a1: !!firstName(S.name), a2: !!S.household.partnerName}});
     const w = await fetch('api/backup/' + k.id, {method: 'PUT', headers: {'content-type': 'application/json', 'x-write-token': k.token, ...demoHdr()}, body});
-    if (!w.ok) throw new Error('Kunne ikke gemme (' + w.status + ').');
+    if (!w.ok) throw new Error(w.status === 405 ? 'Deling virker kun i den rigtige app på mit-budget.pages.dev – ikke her.' : 'Kunne ikke gemme (' + w.status + ').');
     c.last = Date.now(); c.err = null; c.seenAt = c.cfgAt;
     try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {}
     if (res.changed){ syncPersons(); applyEnvNames(); if (UI.screen === 'main' && !$('#sheet').classList.contains('show')) render(); }
@@ -3719,7 +3719,10 @@ setInterval(() => { if (S.sync && document.visibilityState === 'visible') syncNo
 async function syncCreate(){
   S.sync = {code: newHouseCode(), me: 'a1', owner: true, cfgAt: Date.now(), known: [], gone: {}};
   S.sync.hash = cfgHash(); save(true);
-  const ok = await syncNow(); rerenderKeep(); toast(ok ? 'Husstanden er oprettet. Send koden til den anden.' : 'Husstanden er oprettet, men kunne ikke synkronisere endnu.');
+  const ok = await syncNow();
+  if (!ok && S.sync && /pages\.dev/.test(S.sync.err || '')){ const msg = S.sync.err; delete S.sync; save(true); rerenderKeep();
+    return openSheet(`<div class="sh"><span class="ic">📵</span><div><b>Deling virker ikke her</b></div></div><p class="small">Denne udgave af appen har ingen forbindelse til serveren, så husstanden kan ikke deles herfra.</p><p class="small">Åbn <b>mit-budget.pages.dev</b> på telefonen – der virker det.</p><button class="btn mt" data-act="sheet-close">OK</button>`); }
+  rerenderKeep(); toast(ok ? 'Husstanden er oprettet. Send koden til den anden.' : 'Husstanden er oprettet, men kunne ikke synkronisere endnu.');
 }
 async function syncJoinFetch(){
   const code = normCode(($('#hhCode') || {}).value || ''); if (code.length < 12) return toast('Koden har 12 tegn.');
