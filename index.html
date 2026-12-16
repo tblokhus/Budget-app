@@ -522,6 +522,7 @@ function save(skipCloud){
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
   catch (e) { toast('Kunne ikke gemme på telefonen. Er lageret fuldt?'); }
   if (!skipCloud && S.backup.cloud) scheduleCloud();
+  if (ownPay()){ const me = myPerson(), since = S.payModeSince || 0, kn = new Set((S.sync && S.sync.known) || []); S.entries.forEach(e => { if (!e.by && e.ts >= since && !kn.has(e.id)) e.by = me; }); }
   if (S.sync){ const h = cfgHash(); if (h !== S.sync.hash){ S.sync.hash = h; S.sync.cfgAt = Date.now(); try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} } if (!skipCloud) scheduleSync(); }
 }
 
@@ -1052,6 +1053,11 @@ const isOwn = id => !!(S.bankSplit || {})[id];
 const hasOwnCard = id => isOwn(id) && !!(S.bankCard || {})[id];
 const envName = k => { if (String(k).startsWith('own:')) return personName(k.slice(4)) + 's egen konto'; if (k === 'forbrug' && twoAdults() && !(S.envNames || {}).forbrug) return 'Fælles forbrug'; if (String(k).startsWith('cu:')){ const c = customByKey(k); return c ? c.name : 'Egen konto'; } return (S.envNames || {})[k] || (k === 'forbrug' ? 'Forbrug' : ACC[k] ? ACC[k].name : k); };
 const twoAdults = () => (S.household || {}).adults === 2;
+const ownPay = () => twoAdults() && S.payMode === 'own';
+/* "eget kort – afregn senere": køb på fælles knapper betales med eget kort og afregnes fra kuverten bagefter */
+const unsettled = e => ownPay() && e.type === 'expense' && !!e.by && e.ts >= (S.payModeSince || 0) && !e.settled && !isPrivateEntry(e) && !String(entryBank(e)).startsWith('own:');
+function owedBy(p = myPerson()){ const by = {}; S.entries.filter(e => unsettled(e) && e.by === p).forEach(e => { const k = entryBank(e); (by[k] = by[k] || {k, name: envName(k), sum: 0, n: 0}).sum += e.amount; by[k].n++; }); return Object.values(by).sort((a, b) => b.sum - a.sum); }
+const owedTotal = (p) => Math.round(owedBy(p).reduce((x, o) => x + o.sum, 0));
 const salaryOnForbrug = () => !twoAdults() && S.salaryOnForbrug !== false;
 const srcName = () => salaryOnForbrug() ? envName('forbrug') : 'Lønkonto';
 const bankHasCard = k => k === 'forbrug' || String(k).startsWith('own:') || hasOwnCard(k) || (String(k).startsWith('cu:') && (customByKey(k) || {}).type === 'spend');
@@ -1063,9 +1069,11 @@ function openCustomAcc(k){
     <p class="small muted">${c ? '' : 'F.eks. en feriekonto, en konto til hunden eller til julen. Brug gerne samme navn som i banken.'}</p>
     <div class="row"><select id="caIcon" style="width:72px;font-size:22px;padding:6px 24px 6px 10px">${ACC_ICONS.map(e => `<option ${e === (c ? (c.emoji || c.icon) : '✈️') ? 'selected' : ''}>${e}</option>`).join('')}</select>
     <input class="grow" id="caName" value="${esc(c ? c.name : '')}" placeholder="F.eks. Ferie" maxlength="30"></div>
-    <label class="f">Hvad bruger du den til?</label>
+    ${!c && twoAdults() ? `<label class="f">Hvem er den til?</label><div class="seg" style="display:grid;grid-template-columns:1fr 1fr"><button class="on" data-act="ca-priv" data-v="0">Fælles</button><button data-act="ca-priv" data-v="1">Privat – kun min</button></div>
+    <p class="tiny muted" id="caPrivTxt" style="margin:4px 0 0">Fælles: I sparer op sammen, og begge kan se den.</p><input type="hidden" id="caPriv" value="0">` : ''}
+    <div id="caTypeBox"><label class="f">Hvad bruger du den til?</label>
     <select id="caType" ${c ? 'disabled' : ''}><option value="save" ${type === 'save' ? 'selected' : ''}>Opsparing (f.eks. ferie)</option><option value="bills" ${type === 'bills' ? 'selected' : ''}>Faste regninger</option><option value="spend" ${type === 'spend' ? 'selected' : ''}>Forbrug med eget kort</option></select>
-    <div id="caSave" ${type === 'save' ? '' : 'hidden'}>
+    </div><div id="caSave" ${type === 'save' ? '' : 'hidden'}>
       <div class="row"><div class="grow"><label class="f">Pr. måned</label><input id="caMonthly" inputmode="decimal" value="${isPot ? (c.monthly || '') : ''}" placeholder="F.eks. 1.000 kr."></div>
       <div class="grow"><label class="f">Står der nu</label><input id="caSaved" inputmode="decimal" value="${isPot ? (c.saved || '') : ''}" placeholder="0 kr."></div></div>
       <label class="f">Mål (valgfrit)</label><input id="caTarget" inputmode="decimal" value="${isPot && c.target ? c.target : ''}" placeholder="F.eks. 15.000 kr. til sommerferien">
@@ -1077,6 +1085,8 @@ function openCustomAcc(k){
 function saveCustomAcc(k){
   const name = $('#caName').value.trim(); if (!name){ $('#caName').focus(); return; }
   const icon = $('#caIcon').value, type = $('#caType').value;
+  if (!k && ($('#caPriv') || {}).value === '1'){ S.privAcc = S.privAcc || []; S.privAcc.push({id: 'pv' + uid(), owner: myPerson(), name, emoji: icon, monthly: parseAmount($('#caMonthly').value) || 0, saved: parseAmount($('#caSaved').value) || 0, target: parseAmount($('#caTarget').value) || 0});
+    save(); closeSheet(); rerenderKeep(); return toast(`${esc(name)} er oprettet som din private konto. Den deles ikke.`); }
   if (k){ const c = customByKey(k); if (!c) return; c.name = name; if (c.pot){ c.emoji = icon; c.monthly = parseAmount($('#caMonthly').value); c.saved = parseAmount($('#caSaved').value); c.target = parseAmount($('#caTarget').value); } else c.icon = icon; }
   else if (type === 'save') S.dreams.push({id: 'cu' + uid(), pot: 'custom', name, emoji: icon, monthly: parseAmount($('#caMonthly').value), saved: parseAmount($('#caSaved').value), target: parseAmount($('#caTarget').value), on: true});
   else { S.customAcc = S.customAcc || []; S.customAcc.push({id: 'ca' + uid(), name, icon, type}); }
@@ -1488,13 +1498,22 @@ function sharePlan(){
 }
 function perPersonPlan(){
   const P = sharePlan(); if (!P) return '';
-  const box = (p, t, inc, lp, rest) => `<div class="card" style="padding:10px 16px"><div class="between"><b>${esc(personName(p))}</b><b>${kr(t)}/md</b></div>
-    <table class="plan" style="margin-top:6px">${P.rows.filter(r => r[p] >= 1).map(r => `<tr><td class="small">${esc(personName(p))}s lønkonto → <b>${esc(r.name)}</b></td><td class="r small">${kr(r[p])}</td></tr>`).join('')}</table>
-    <p class="tiny muted" style="margin:6px 0 0">Tilbage på egen konto: ${kr(Math.max(0, rest + lp))}${lp > 0 ? ` – heraf lommepenge ${kr(Math.round(lp))}` : ''}${rest > 0 ? ` og ${kr(rest)} i luft` : ''}${rest < 0 ? ` <b style="color:var(--warm)">Mangler ${kr(-rest)}</b>` : ''}</p></div>`;
+  const box = (p, t, inc, lp, rest) => { const pv = (S.privAcc || []).filter(a => a.owner === p), pvm = pv.reduce((x, a) => x + (a.monthly || 0), 0); rest -= pvm; return `<div class="card" style="padding:10px 16px"><div class="between"><b>${esc(personName(p))}</b><b>${kr(t + pvm)}/md</b></div>
+    <table class="plan" style="margin-top:6px">${P.rows.filter(r => r[p] >= 1).map(r => `<tr><td class="small">${esc(personName(p))}s lønkonto → <b>${esc(r.name)}</b></td><td class="r small">${kr(r[p])}</td></tr>`).join('')}
+    ${pv.map(a => `<tr class="go" data-act="pv-open" data-id="${a.id}"><td class="small">${esc(personName(p))}s lønkonto → <b>${a.emoji || ''} ${esc(a.name)}</b> <span class="tiny muted">privat</span></td><td class="r small">${kr(a.monthly || 0)}</td></tr>`).join('')}</table>
+    <p class="tiny muted" style="margin:6px 0 0">Tilbage på egen konto: ${kr(Math.max(0, rest + lp))}${lp > 0 ? ` – heraf lommepenge ${kr(Math.round(lp))}` : ''}${rest > 0 ? ` og ${kr(rest)} i luft` : ''}${rest < 0 ? ` <b style="color:var(--warm)">Mangler ${kr(-rest)}</b>` : ''}</p></div>`; };
   return `<h2>Hvem overfører hvad</h2>
     <p class="small muted" style="margin:0 0 8px">Hver løn lander på egen konto. Herfra overfører hver sin andel til de fælles konti – ${{income: 'efter indkomst', equal: 'lige delt', fixed: 'som I selv har valgt'}[P.mode]}. <a href="#" data-act="split-edit">Ret fordelingen</a></p>
     ${box('a1', P.t1, P.i1, P.lp1, P.rest1)}${box('a2', P.t2, P.i2, P.lp2, P.rest2)}
     ${P.shared > 0 ? `<p class="tiny muted">Fælles indtægter (${kr(Math.round(P.shared))}/md, f.eks. børneydelse) sættes ind på ${esc(envName('regninger'))} og er trukket fra først.</p>` : ''}`;
+}
+function openPrivAcc(id){
+  const a = (S.privAcc || []).find(x => x.id === id); if (!a) return;
+  openSheet(`<h3>${a.emoji || ''} ${esc(a.name)} <span class="tiny muted">privat</span></h3>
+    <label class="f">Navn</label><input id="pvName" value="${esc(a.name)}">
+    <div class="row"><div class="grow"><label class="f">Pr. måned</label><input id="pvM" inputmode="decimal" value="${a.monthly || ''}"></div><div class="grow"><label class="f">Står der nu</label><input id="pvS" inputmode="decimal" value="${a.saved || ''}"></div></div>
+    <p class="tiny muted">Vises kun på denne telefon og deles ikke.</p>
+    <div class="btns"><button class="btn ghost" style="color:var(--warm)" data-act="pv-del" data-id="${a.id}">Slet</button><button class="btn" data-act="pv-save" data-id="${a.id}">Gem</button></div>`);
 }
 function splitCard(){
   const P = sharePlan(), m = P.mode, n1 = esc(personName('a1')), n2 = esc(personName('a2'));
@@ -1502,7 +1521,10 @@ function splitCard(){
     <div class="seg" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr))">${[['income', 'Efter indkomst'], ['equal', 'Lige'], ['fixed', 'Selv valgt']].map(([v, l]) => `<button class="${m === v ? 'on' : ''}" style="padding:8px 4px;font-size:14px;white-space:normal;line-height:1.15" data-act="split-mode" data-v="${v}">${l}</button>`).join('')}</div>
     <p class="tiny muted" style="margin:6px 0 0">${m === 'income' ? 'Den, der tjener mest, betaler mest – det er ofte det mest fair.' : m === 'equal' ? 'Hver betaler halvdelen.' : `Skriv hvad ${n1} betaler om måneden – ${n2} betaler resten.`}</p>
     ${m === 'fixed' ? `<label class="f">${n1} betaler til det fælles</label><input data-in="split-a1" inputmode="decimal" value="${(S.split || {}).a1 || ''}" placeholder="0 kr.">` : ''}
-    <div id="splitSum">${splitSum(P)}</div></div>`;
+    <div id="splitSum">${splitSum(P)}</div></div>
+    <h2>Hvordan betaler I?</h2><div class="card">
+    <div class="seg" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr))">${[['shared', 'Kort på fælles konto'], ['own', 'Eget kort – afregn senere']].map(([v, l]) => `<button class="${(S.payMode || 'shared') === v ? 'on' : ''}" style="padding:8px 4px;font-size:14px;white-space:normal;line-height:1.15" data-act="pay-mode" data-v="${v}">${l}</button>`).join('')}</div>
+    <p class="tiny muted" style="margin:6px 0 0">${S.payMode === 'own' ? 'I betaler alt med jeres eget kort. Køb på de fælles knapper (mad, børn, diverse …) lægges til afregning, og I overfører pengene fra kuverten til jeres lønkonto, når I har lyst. Lommepenge er altid jeres egne.' : 'I har et fælles kort til de fælles udgifter.'}</p></div>`;
 }
 function splitSum(P = sharePlan()){
   if (!P || !P.need) return '';
@@ -1993,6 +2015,14 @@ function saveResSet(id){
   it.saveSince = Date.now(); it.saveStart = Math.round(v - monthly(it));
   save(); openReserves(); rerenderKeep(); toast(`${esc(it.name)}: ${kr(v)} klar.`);
 }
+function openOwed(){
+  const o = owedBy(), t = owedTotal();
+  openSheet(`<div class="sh"><span class="ic">💸</span><div><b>Til afregning</b><div class="small muted">${kr(t)} har du lagt ud med dit eget kort</div></div></div>
+    <p class="small" style="margin:10px 0 6px">Overfør i netbanken fra kuverterne til din lønkonto:</p>
+    <div class="card" style="padding:2px 14px">${o.map(x => `<div class="between small" style="padding:9px 0;border-top:1px solid var(--line)"><span>Fra <b>${esc(x.name)}</b> <span class="tiny muted">(${x.n} køb)</span></span><b>${kr(Math.round(x.sum))}</b></div>`).join('') || '<p class="small muted">Intet at afregne.</p>'}</div>
+    <p class="tiny muted">Indtil du har overført, regner appen pengene som stående på kuverten – så afstemningen med banken passer stadig.</p>
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Senere</button>${t ? '<button class="btn" data-act="owed-done">Jeg har overført</button>' : ''}</div>`);
+}
 function vHome(){
   const d = dailyInfo();
   const allVar = activeItems().filter(it => it.kind === 'var');
@@ -2059,6 +2089,7 @@ function vHome(){
   ${Date.now() - (S.created || 0) < 7 * DAY ? `<p class="tiny muted" style="margin:6px 2px 0">Beløbet er det, der er tilbage. Den lille streg viser, hvor langt du er i måneden – er bjælken kortere, ligger du godt.` : `<p class="tiny muted" style="margin:6px 2px 0">`} <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="overblik">Alle konti ›</button></p>
   <h2 style="margin-top:14px">Hvad har du brugt?</h2>
   <div class="qgrid">${tiles.join('')}</div>
+  ${ownPay() && owedTotal() > 0 ? `<button class="card soft between" style="width:100%;margin-top:12px;cursor:pointer;border:0;font:inherit;color:inherit;text-align:left" data-act="owed-open"><span>💸 <b>Til afregning</b><span class="tiny muted" style="display:block">Lagt ud med dit eget kort</span></span><b>${kr(owedTotal())} ›</b></button>` : ''}
   ${slot.html ? `<div style="margin-top:14px">${slot.html}</div>` : ''}
 `;
 }
@@ -2067,7 +2098,7 @@ function envelopes(){
   const COL = {buffer: '#6C93B5', rejse: '#5BA3B0', opsparing: '#C9A04B', invest: '#8E7CB0'};
   return reconDefs().map(b => {
     let val = null, sub = '', frac = null, color = '#7FA88E', act = 'tab', attr = 'data-tab="afstem"';
-    if (b.type === 'spend'){ val = reconExpected(b); sub = b.key === 'forbrug' && reserveTotal() > 0 ? `${kr(reserveTotal())} til side` : 'tilbage til løn'; color = val < 0 ? 'var(--warm)' : '#4F7A63'; act = 'acc-open'; attr = `data-id="${b.varIds[0] || 'hverdag'}"`; }
+    if (b.type === 'spend'){ val = reconExpected(b); sub = ownPay() && S.entries.some(e => unsettled(e) && entryBank(e) === b.key) ? `${kr(Math.round(S.entries.filter(e => unsettled(e) && entryBank(e) === b.key).reduce((x, e) => x + e.amount, 0)))} til afregning` : b.key === 'forbrug' && reserveTotal() > 0 ? `${kr(reserveTotal())} til side` : 'tilbage til løn'; color = val < 0 ? 'var(--warm)' : '#4F7A63'; act = 'acc-open'; attr = `data-id="${b.varIds[0] || 'hverdag'}"`; }
     else if (b.type === 'bills'){ val = reconExpected(b); sub = val === null ? 'afstem for saldo' : 'ca. saldo'; color = b.key === 'regninger' ? '#B9A58A' : '#A7B48A'; }
     else if (b.type === 'save' && b.key !== 'invest'){ val = reconExpected(b); const tg = b.pots.reduce((x, d) => x + (d.target || 0), 0), rs = bankReserve(b), mi = b.items.filter(savMapped);
       frac = tg && !mi.length ? val / tg : null;
@@ -2197,7 +2228,8 @@ function saveGroup(k){
 }
 function spendToast(e, a){
   const it = itemById(e.item), bk = it ? itemBank(it) : null;
-  if (it && bk && !bankHasCard(bk) && it.kind === 'var'){
+  if (ownPay() && unsettled(e)) setTimeout(() => { const t = $('#toastMsg'); if (t && !t.innerHTML.includes('afregning')) t.innerHTML += ` <span style="opacity:.8">· ${kr(owedTotal())} til afregning</span>`; }, 0);
+  if (it && bk && !bankHasCard(bk) && it.kind === 'var' && !ownPay()){
     const r = savMapped(it) || isReserve(it) ? itemReserve(it) : null, rs = isReserve(it);
     toast(`Gemt på ${esc(envName(bk))}.${r ? (rs ? (r.left >= 0 ? ` ${esc(it.name)}: ${kr(r.left)} står stadig klar.` : ` ${esc(it.name)}: ${kr(-r.left)} mere end lagt til side.`) : (r.left >= 0 ? ` ${kr(r.left)} under budget.` : ` ${kr(-r.left)} over budget.`)) : ''} Betalte du med kortet, så flyt ${kr(e.amount)} fra ${esc(envName(bk))} til ${esc(envName('forbrug'))}.`, null, 8000);
     return;
@@ -2434,7 +2466,7 @@ function reconExpected(b){
     b.varIds.forEach(a => { v += carry[a] || 0; });
     if (b.key === 'forbrug' && salaryOnForbrug()) v += Math.round(totals().rest);
     S.entries.forEach(e => { if (e.p !== pk) return;
-      if (e.type === 'expense' && entryBank(e) === b.key && !isReserve(itemById(e.item))) v -= e.amount;
+      if (e.type === 'expense' && entryBank(e) === b.key && !isReserve(itemById(e.item)) && !unsettled(e)) v -= e.amount;
       if (e.type === 'income' && b.varIds.includes(e.to)) v += e.amount;
       if (e.type === 'move'){ if (b.varIds.includes(e.to)) v += e.amount; if (b.varIds.includes(e.from)) v -= e.amount; } });
     return Math.round(v);
@@ -2453,7 +2485,7 @@ function reconExpected(b){
     const mo = new Date(q.start.getTime() + 5 * DAY).getMonth() + 1;
     bal -= bills.filter(it => dueMonths(it).includes(mo)).reduce((s, it) => s + (it.amount || 0), 0);
   }
-  bal -= S.entries.filter(e => e.type === 'expense' && e.ts > a.ts && entryBank(e) === b.key).reduce((s, e) => s + e.amount, 0);
+  bal -= S.entries.filter(e => e.type === 'expense' && e.ts > a.ts && entryBank(e) === b.key && !unsettled(e)).reduce((s, e) => s + e.amount, 0);
   return Math.round(bal);
 }
 function nextWeekday(from, wd){ const d = sod(new Date(from)); d.setDate(d.getDate() + ((wd - d.getDay() + 7) % 7 || 7)); return d; }
@@ -3277,6 +3309,13 @@ const ACT = {
   'hh-copy': () => copyText(S.sync.code),
   'split-edit': () => openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`),
   'split-done': () => { closeSheet(); rerenderKeep(); },
+  'ca-priv': el => { const pv = el.dataset.v === '1'; $('#caPriv').value = pv ? '1' : '0'; el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el));
+    $('#caTypeBox').hidden = pv; if (pv){ $('#caType').value = 'save'; $('#caSave').hidden = false; } $('#caPrivTxt').textContent = pv ? 'Privat: fyldes kun fra din egen løn og vises kun på din telefon.' : 'Fælles: I sparer op sammen, og begge kan se den.'; },
+  'pv-open': el => openPrivAcc(el.dataset.id), 'pv-save': el => { const a = (S.privAcc || []).find(x => x.id === el.dataset.id); if (!a) return; a.name = $('#pvName').value.trim() || a.name; a.monthly = parseAmount($('#pvM').value) || 0; a.saved = parseAmount($('#pvS').value) || 0; save(); closeSheet(); rerenderKeep(); toast('Gemt.'); },
+  'pv-del': el => { const id = el.dataset.id; askConfirm('Slet den private konto i appen? Husk at flytte pengene i banken.', 'Slet', () => { S.privAcc = (S.privAcc || []).filter(x => x.id !== id); save(); rerenderKeep(); toast('Slettet.'); }); },
+  'pay-mode': el => { const v = el.dataset.v; if ((S.payMode || 'shared') === v) return; S.payMode = v; if (v === 'own') S.payModeSince = Date.now(); save(); if (document.querySelector('.sheet.open [data-act=split-done]')) openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`); else rerenderKeep(); },
+  'owed-open': openOwed,
+  'owed-done': () => { const me = myPerson(), now = Date.now(); let n = 0; S.entries.forEach(e => { if (unsettled(e) && e.by === me){ e.settled = now; e.mt = now; n++; } }); save(); closeSheet(); rerenderKeep(); toast(n ? 'Afregnet. Godt klaret.' : 'Der var intet at afregne.'); },
   'split-mode': el => { S.split = {...(S.split || {}), mode: el.dataset.v}; save(); if (document.querySelector('.sheet.open [data-act=split-done]')) openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`); else rerenderKeep(); },
   'plan-set': el => { $('#planAmt').value = el.dataset.v; },
   'plan-next': () => { const P = UI.plan, it = itemById(P.list[P.i]), v = parseAmount($('#planAmt').value); if (!isNaN(v) && v >= 0) { if (v !== it.amount) P.ch[it.id] = Math.round(v); else delete P.ch[it.id]; } P.i++; planStep(); },
@@ -3416,7 +3455,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------- del med husstanden (synkronisering) ---------- */
-const SYNC_LOCAL = ['sync', 'backup', 'features', 'news', 'snooze', 'tagUse', 'tagHintDay', 'checklist', 'bankAck', 'entries', 'step', 'quick', 'setupDone', 'reconAsked', 'reconOk'];
+const SYNC_LOCAL = ['privAcc', 'sync', 'backup', 'features', 'news', 'snooze', 'tagUse', 'tagHintDay', 'checklist', 'bankAck', 'entries', 'step', 'quick', 'setupDone', 'reconAsked', 'reconOk'];
 const isPrivateEntry = e => { const it = itemById(e.item); return twoAdults() && !!it && it.kind === 'var' && (it.person === 'a1' || it.person === 'a2'); };
 const myPerson = () => (S.sync && S.sync.me) || 'a1';
 function sharedCfg(){ const o = {}; Object.keys(S).forEach(k => { if (!SYNC_LOCAL.includes(k)) o[k] = S[k]; }); return o; }
