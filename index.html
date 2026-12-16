@@ -1761,7 +1761,8 @@ function homeGroups(){
   const br = ownItem('braendstof');
   if (h.car && br) g.push({key: 'bil', name: 'Bil', ic: '🚗', acc: accOf(br), tags: TAGS.bil});
   g.forEach(x => { if (x.simple) return;
-    x.allTags = [...x.tags.filter(t => !t.ifItem || ownItem(t.item)), ...((S.customTags || {})[x.key] || [])];
+    const tn = (S.tagName || {})[x.key] || {};
+    x.allTags = [...x.tags.filter(t => !t.ifItem || ownItem(t.item)), ...((S.customTags || {})[x.key] || [])].map(t => tn[t.id] ? {...t, name: tn[t.id].name || t.name, ic: tn[t.id].ic || t.ic} : t);
     const ord = (S.tagOrder || {})[x.key] || [], pos = t => { const i = ord.indexOf(t.id); return i < 0 ? 999 + x.allTags.indexOf(t) : i; };
     x.allTags.sort((a, b) => pos(a) - pos(b));
     const hid = (S.tagHide || {})[x.key] || [];
@@ -2251,7 +2252,7 @@ function vAccount(){
 const backTo = () => `<button class="btn link" data-act="tab" data-tab="overblik">‹ Overblik</button>`;
 function chipsHtml(G){
   return G.tags.map(t => `<button class="chip ${UI.chip === t.id ? 'on' : ''}" data-act="chip" data-id="${t.id}">${t.ic || ''} ${esc(t.name)}</button>`).join('')
-    + (feat('cats') ? `<button class="chip" data-act="tag-add" style="border-style:dashed">＋ Ny</button><button class="chip" data-act="tag-edit" style="border-style:dashed">✏️ Tilpas</button>` : '');
+;
 }
 function openGroup(k){
   const G = groupByKey(k); if (!G) return;
@@ -2268,7 +2269,7 @@ function openGroup(k){
     ${G.simple ? `<p class="small muted" style="margin:10px 0 0">${G.hint}</p>` : `<div class="chips ${G.tags.length > 5 ? 'scroll2' : ''}" id="chips">${chipsHtml(G)}</div>
     <div id="addTag"></div>
     <p class="tiny muted" id="catHint" style="margin:4px 0 0"></p>`}
-    <button class="btn link small" style="padding:0;margin-top:8px" data-act="note-show" id="noteBtn">＋ Note</button>
+    <div class="between" style="margin-top:8px"><button class="btn link small" style="padding:0" data-act="note-show" id="noteBtn">＋ Note</button>${!G.simple && feat('cats') ? `<button class="btn link small" style="padding:0" data-act="tag-edit">✏️ Tilpas kategorier</button>` : ''}</div>
     <input id="note" placeholder="${G.simple ? 'Note – f.eks. en bog eller hobby' : 'Note'}" style="margin-top:8px;display:none" enterkeyhint="done">
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="group-save" data-g="${k}">Gem</button></div>`);
   if (UI.amtKeep){ $('#amt').value = UI.amtKeep; UI.amtKeep = ''; }
@@ -2277,16 +2278,30 @@ function openGroup(k){
 }
 function openTagEdit(k){
   const G = groupByKey(k); if (!G) return; const hid = (S.tagHide || {})[k] || [], cus = ((S.customTags || {})[k] || []).map(t => t.id);
-  openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>Kategorier · ${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">Vis det, du bruger – skjul resten</div></div></div>
+  openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>Kategorier · ${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">Tryk på et navn for at omdøbe det</div></div></div>
     <div class="card" style="padding:2px 12px;margin-top:10px">${G.allTags.map((t, i) => `<div class="between" style="padding:7px 0;gap:8px;border-top:${i ? '1px solid var(--line)' : '0'}">
-      <span class="small" style="min-width:0;${hid.includes(t.id) ? 'opacity:.45' : ''}">${t.ic || '🏷️'} ${esc(t.name)}</span>
-      <span class="row" style="gap:4px;flex:none">${i ? `<button class="btn small ghost" style="padding:4px 9px" data-act="tag-up" data-id="${t.id}" aria-label="Flyt op">↑</button>` : ''}
+      ${UI.tagRen === t.id ? `<span class="row" style="gap:6px;flex:1;min-width:0"><input id="trIc" value="${esc(t.ic || '🏷️')}" maxlength="4" style="width:50px;text-align:center;padding:7px 4px"><input id="trName" value="${esc(t.name)}" style="flex:1;min-width:0;padding:7px 10px" enterkeyhint="done"><button class="btn small" style="padding:6px 10px" data-act="tag-ren-save" data-id="${t.id}">Gem</button></span>`
+        : `<button class="small" style="min-width:0;flex:1;text-align:left;background:none;border:0;padding:4px 0;font:inherit;color:inherit;cursor:pointer;${hid.includes(t.id) ? 'opacity:.45' : ''}" data-act="tag-ren" data-id="${t.id}">${t.ic || '🏷️'} ${esc(t.name)} <span class="tiny muted">✏️</span></button>`}
+      <span class="row" style="gap:4px;flex:none;${UI.tagRen === t.id ? 'display:none' : ''}">${i ? `<button class="btn small ghost" style="padding:4px 9px" data-act="tag-up" data-id="${t.id}" aria-label="Flyt op">↑</button>` : ''}
       ${cus.includes(t.id) ? `<button class="btn small ghost" style="padding:4px 9px;color:var(--warm)" data-act="tag-del" data-id="${t.id}" aria-label="Slet">🗑</button>` : ''}
       ${rowToggle('tag-hide', t.id, !hid.includes(t.id))}</span></div>`).join('')}</div>
     <label class="f">Ny kategori</label>
     <div class="row" style="gap:8px"><input id="ntIc" value="🏷️" maxlength="4" style="width:58px;text-align:center"><input id="ntName" placeholder="F.eks. Bager, Kiosk, Golf" style="flex:1"><button class="btn small" data-act="tag-new">Tilføj</button></div>
     <p class="tiny muted">Skjulte kategorier forsvinder fra knappen, men det, du har registreret på dem, bliver i statistikken. Samme navn på flere knapper tæller sammen.</p>
     <button class="btn mt" data-act="tag-done">Færdig</button>`);
+}
+/* omdøb en kategori: nyt navn gælder også det, der allerede er registreret, så statistikken hænger sammen */
+function renameTag(k, id, name, ic){
+  const G = groupByKey(k); if (!G) return; const t = G.allTags.find(x => x.id === id); UI.tagRen = null;
+  if (!t || !name || (name === t.name && (ic || t.ic) === t.ic)) return openTagEdit(k);
+  const cus = ((S.customTags || {})[k] || []).find(x => x.id === id);
+  if (cus){ cus.name = name; if (ic) cus.ic = ic; }
+  else { S.tagName = S.tagName || {}; (S.tagName[k] = S.tagName[k] || {})[id] = {name, ic: ic || t.ic}; }
+  const mapped = !G.item && t.item ? ownItem(t.item) : null, oldL = G.item ? `${t.name} – ${G.name}` : t.name, newL = G.item ? `${name} – ${G.name}` : name, now = Date.now();
+  S.entries.forEach(e => { if (e.type !== 'expense' || e.tag !== id || e.label !== oldL) return;
+    if (!(G.item ? e.item === G.item : (mapped ? e.item === mapped.id : e.acc === G.acc && !e.item) || e.acc === G.acc)) return;
+    e.label = newL; if (ic) e.ic = ic; e.mt = now; });
+  save(); openTagEdit(k); toast(`Omdøbt til ${esc(name)}.`);
 }
 function tagMove(k, id){ const G = groupByKey(k); const ids = G.allTags.map(t => t.id), i = ids.indexOf(id); if (i > 0){ [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; S.tagOrder = S.tagOrder || {}; S.tagOrder[k] = ids; save(); openTagEdit(k); } }
 function saveGroup(k){
@@ -3343,7 +3358,9 @@ const ACT = {
   'group-save': el => saveGroup(el.dataset.g),
   'note-show': () => { const n = $('#note'); n.style.display = ''; $('#noteBtn').style.display = 'none'; n.focus(); },
   'tag-edit': () => { UI.amtKeep = ($('#amt') || {}).value || ''; openTagEdit(UI.grp); },
-  'tag-done': () => openGroup(UI.grp),
+  'tag-done': () => { UI.tagRen = null; openGroup(UI.grp); },
+  'tag-ren': el => { UI.tagRen = el.dataset.id; openTagEdit(UI.grp); const n = $('#trName'); if (n){ n.focus(); n.select(); } },
+  'tag-ren-save': el => renameTag(UI.grp, el.dataset.id, $('#trName').value.trim(), $('#trIc').value.trim()),
   'tag-up': el => tagMove(UI.grp, el.dataset.id),
   'tag-hide': el => { S.tagHide = S.tagHide || {}; const h = S.tagHide[UI.grp] = S.tagHide[UI.grp] || [], i = h.indexOf(el.dataset.id); if (i >= 0) h.splice(i, 1); else h.push(el.dataset.id); save(); openTagEdit(UI.grp); },
   'tag-del': el => { const l = (S.customTags || {})[UI.grp] || []; S.customTags[UI.grp] = l.filter(t => t.id !== el.dataset.id); save(); openTagEdit(UI.grp); },
@@ -3572,6 +3589,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
+  if (e.target.id === 'trName' || e.target.id === 'trIc'){ const b = document.querySelector('[data-act="tag-ren-save"]'); if (b){ e.preventDefault(); b.click(); return; } }
   if (e.target.id === 'amt' || e.target.id === 'note'){ const b = document.querySelector('[data-act="spend-save"]'); if (b){ e.preventDefault(); saveSpend(b.dataset.id); return; } const g = document.querySelector('[data-act="group-save"]'); if (g){ e.preventDefault(); saveGroup(g.dataset.g); } }
 });
 document.addEventListener('visibilitychange', () => {
