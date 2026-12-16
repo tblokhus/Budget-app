@@ -306,7 +306,7 @@ const ACCOUNTS = [
   {id:'invest', name:'Investering', icon:'📈', kind:'saving', core:false, card:false, invest:true,
    desc:'Fast månedlig overførsel til f.eks. en aktiesparekonto.'},
   {id:'bil', name:'Bil', icon:'🚗', kind:'mixed', fallback:'regninger', card:true,
-   desc:'Forsikring, ejerafgift, lån, service og reparationer. Brændstof og opladning betales med kortet på Forbrug.'},
+   desc:'Forsikring, ejerafgift, lån, service og reparationer. Brændstof og opladning betales med dit almindelige kort.'},
   {id:'boern', name:'Børn', icon:'🧸', kind:'mixed', fallback:'hverdag', card:true,
    desc:'Institution, tøj, aktiviteter og lommepenge.'},
   {id:'pleje', name:'Personlig pleje', icon:'🧴', kind:'mixed', fallback:'hverdag', card:true,
@@ -1097,7 +1097,7 @@ const SAVE_SPLIT = ['rejse', 'droemme'];
 const SPLITTABLE = [...ITEM_SPLIT, ...SAVE_SPLIT];
 const isOwn = id => !!(S.bankSplit || {})[id];
 const hasOwnCard = id => isOwn(id) && !!(S.bankCard || {})[id];
-const envName = k => { if (String(k).startsWith('own:')) return personName(k.slice(4)) + 's egen konto'; if (k === 'forbrug' && twoAdults() && !(S.envNames || {}).forbrug) return 'Fælles forbrug'; if (String(k).startsWith('cu:')){ const c = customByKey(k); return c ? c.name : 'Egen konto'; } return (S.envNames || {})[k] || (k === 'forbrug' ? 'Forbrug' : ACC[k] ? ACC[k].name : k); };
+const envName = k => { if (String(k).startsWith('own:')) return gen(personName(k.slice(4))) + ' egen konto'; if (k === 'forbrug' && twoAdults() && !(S.envNames || {}).forbrug) return 'Fælles forbrug'; if (String(k).startsWith('cu:')){ const c = customByKey(k); return c ? c.name : 'Egen konto'; } return (S.envNames || {})[k] || (k === 'forbrug' ? (salaryOnForbrug() ? 'Lønkonto' : 'Forbrug') : ACC[k] ? ACC[k].name : k); };
 const twoAdults = () => (S.household || {}).adults === 2;
 const ownPay = () => twoAdults() && S.payMode === 'own';
 /* "eget kort – afregn senere": køb på fælles knapper betales med eget kort og afregnes fra kuverten bagefter */
@@ -1154,7 +1154,7 @@ function delBankBtn(k){
 }
 function delBankNote(k){
   if (canDelBank(k)) return '';
-  if (BASE_BANK[k]) return '<p class="tiny muted">Budgetkonto, Forbrug og Opsparing er grundkonti og kan ikke slettes – men du kan omdøbe dem.</p>';
+  if (BASE_BANK[k]) return `<p class="tiny muted">Budgetkonto, ${esc(envName('forbrug'))} og Opsparing er grundkonti og kan ikke slettes – men du kan omdøbe dem.</p>`;
   if (k === 'buffer') return '<p class="tiny muted">Bufferen slår du fra under Opsparing.</p>';
   return '';
 }
@@ -1631,7 +1631,7 @@ function checklist(){
   const out = [], day = S.payday.mode === 'last' ? 'sidste hverdag i måneden' : `d. ${S.payday.day}.`;
   bankAccounts().forEach(b => {
     if (b.key === 'invest'){ S.invest.list.forEach(x => { if (!(x.monthly > 0)) return; out.push({k: 'opret:inv:' + x.id, t: `Opret investeringskontoen <b>${esc(x.name || 'Investering')}</b> (f.eks. aktiesparekonto i banken eller hos en netbank)`}); out.push({k: 'overf:inv:' + x.id, t: `Fast overførsel: <b>${kr(x.monthly)}</b> til ${esc(x.name || 'investeringskontoen')} hver måned`}); }); return; }
-    out.push({k: 'opret:' + b.key, t: `Opret kontoen <b>"${b.name}"</b>${b.key === 'forbrug' && salaryOnForbrug() ? ' – eller brug den konto, lønnen allerede går ind på' : ''}${ownPay() ? (b.pots.length ? ' (uden kort – det er opsparing)' : ' (uden kort – I betaler med jeres eget kort og afregner herfra)') : b.card ? (b.key === 'forbrug' ? (twoAdults() ? ' og bestil et fælles kort til den – læg det i Apple Pay hos jer begge' : ' og flyt dit betalingskort, Apple Pay og MobilePay hertil') : ' og bestil et kort til den – læg det i Apple Pay') : b.pots.length ? ' (uden kort – det er opsparing)' : ''}`});
+    out.push({k: 'opret:' + b.key, t: `${b.key === 'forbrug' && salaryOnForbrug() ? `Brug din <b>lønkonto</b> – den konto, lønnen går ind på –` : `Opret kontoen <b>"${b.name}"</b>`}${ownPay() ? (b.pots.length ? ' (uden kort – det er opsparing)' : ' (uden kort – I betaler med jeres eget kort og afregner herfra)') : b.card ? (b.key === 'forbrug' ? (twoAdults() ? ' og bestil et fælles kort til den – læg det i Apple Pay hos jer begge' : (salaryOnForbrug() ? ' til kortet, Apple Pay og MobilePay. Har du det allerede, er du færdig' : ' og flyt dit betalingskort, Apple Pay og MobilePay hertil')) : ' og bestil et kort til den – læg det i Apple Pay') : b.pots.length ? ' (uden kort – det er opsparing)' : ''}`});
     if (twoAdults()){ if (b.key === HUB) standingOrders().filter(t => t.k.startsWith('in:')).forEach(t => out.push({k: 'overf:' + t.k, t: `Fast overførsel: <b>${kr(t.amount)}</b> fra ${t.k === 'in:joint' ? 'jeres lønkonto' : esc(gen(personName(t.k.slice(3)))) + ' lønkonto'} til ${b.name} hver måned`}));
       else if (b.amount >= 1) out.push({k: 'overf:' + b.key, t: `Fast overførsel: <b>${kr(b.amount)}</b> fra ${esc(envName(HUB))} til ${b.name} hver måned`}); }
     else if (!(b.key === 'forbrug' && salaryOnForbrug())) out.push({k: 'overf:' + b.key, t: `Fast overførsel: <b>${kr(b.amount)}</b> fra ${esc(srcName())} til ${b.name} hver måned`});
@@ -1656,7 +1656,7 @@ function bankHtml(where){
   <div class="seg">${Object.entries(BANK_PRESETS).map(([k, p]) => `<button class="${pre === k ? 'on' : ''}" data-act="bank-preset" data-v="${k}">${p.label}<div class="tiny" style="font-weight:400;opacity:.8">${p.sub}</div></button>`).join('')}</div>
   <div class="card" style="margin-top:10px">
     <div class="small" style="margin-bottom:4px"><b>Tilpas selv</b> <span class="tiny muted">– slå til for at give den sin egen konto i banken</span></div>
-    ${itemOpts.map(id => row(id, isOwn(id) ? `Egen konto${hasDaily(id) && !ownPay() ? ` · <button class="pill ${hasOwnCard(id) ? 'ok' : ''}" style="border:0;cursor:pointer;font:inherit;font-size:12px" data-act="bank-card" data-id="${id}">${hasOwnCard(id) ? '💳 eget kort ✓' : '+ eget kort'}</button>` : ''}` : 'Daglige køb på Forbrug' + (activeItems().some(i => i.kind === 'fixed' && accOf(i) === id) ? ', faste regninger på Budgetkontoen' : ''))).join('')}
+    ${itemOpts.map(id => row(id, isOwn(id) ? `Egen konto${hasDaily(id) && !ownPay() ? ` · <button class="pill ${hasOwnCard(id) ? 'ok' : ''}" style="border:0;cursor:pointer;font:inherit;font-size:12px" data-act="bank-card" data-id="${id}">${hasOwnCard(id) ? '💳 eget kort ✓' : '+ eget kort'}</button>` : ''}` : `Daglige køb på ${esc(envName('forbrug'))}` + (activeItems().some(i => i.kind === 'fixed' && accOf(i) === id) ? ', faste regninger på Budgetkontoen' : ''))).join('')}
     ${potOn('rejse') ? row('rejse', isOwn('rejse') ? 'Egen opsparingskonto til ferier' : `Samles på ${esc(envName('opsparing'))}`) : ''}
     ${nd ? row('droemme', isOwn('droemme') ? 'Egen konto til de store mål' : `Samles på ${esc(envName('opsparing'))}`) : ''}
     ${nd > 1 && isOwn('droemme') ? `<div class="item">${rowToggle('dream-split', 'x', !!S.dreamSplit)}<div><div class="iname">🌱 Én konto til hver drøm</div><div class="isub">${S.dreamSplit ? `${nd} drømmekonti` : 'Alle drømme på én konto'}</div></div></div>` : ''}
@@ -1664,7 +1664,7 @@ function bankHtml(where){
     ${anyCard ? `<p class="tiny muted" style="margin:8px 0 0">💡 Læg de ekstra kort i Apple Pay. Så vælger du bare det rigtige kort i Wallet, når du betaler.</p>` : ''}
   </div>
 <!--S2-->  <h2>2. Opret disse konti i banken</h2>
-  ${twoAdults() ? '' : `<div class="card" style="padding:10px 14px"><div class="item" style="grid-template-columns:auto 1fr">${rowToggle('sal-forbrug', 'x', salaryOnForbrug())}<div><div class="iname">Lønnen går ind på Forbrug-kontoen</div><div class="isub">${salaryOnForbrug() ? 'Samme konto til løn og kort – det har de fleste. Overførslerne sendes herfra.' : 'Du har en separat lønkonto, som pengene sendes videre fra.'}</div></div></div></div>`}
+  ${twoAdults() ? '' : `<div class="card" style="padding:10px 14px"><div class="item" style="grid-template-columns:auto 1fr">${rowToggle('sal-forbrug', 'x', salaryOnForbrug())}<div><div class="iname">Lønnen går ind på kontoen med kortet</div><div class="isub">${salaryOnForbrug() ? 'Én konto til løn og kort – det har de fleste. Den hedder Lønkonto her, og overførslerne sendes herfra.' : 'Du har en separat lønkonto, som pengene sendes videre fra.'}</div></div></div></div>`}
   <p class="small" style="margin:-4px 0 4px"><button class="btn link small" style="padding:0" data-act="ca-new">＋ Opret egen konto (f.eks. Ferie)</button></p>
   <p class="small" style="margin:-4px 0 8px"><button class="btn link small" style="padding:0" data-act="move-posts">↔ Vælg selv, hvilken konto der betaler hvad ›</button></p>
   <div class="card">
