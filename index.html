@@ -1806,7 +1806,7 @@ function insightsHtml(){
   return `<h2>💡 Indsigt</h2><div class="card" style="padding:6px 16px 12px">${I.out.length ? I.out.slice(0, 8).map(o => `<p class="small" style="margin:8px 0;display:flex;gap:8px"><span>${o.ic}</span><span>${o.t}</span></p>`).join('') : '<p class="small" style="margin:8px 0">Budgettet rammer fint. Ingen poster skiller sig ud. 🌿</p>'}
     ${save >= 100 ? `<div class="card soft small" style="margin:10px 0 0">Samlet ser det ud til, at der kan være ca. <b>${kr(save)}/md</b> at hente – ${kr(save * 12)} om året. Det ser sådan ud ud fra det, du har registreret. Har du fået det hele med?</div>` : ''}
     ${I.weak ? `<p class="tiny muted" style="margin:8px 0 0">Du har registreret på under 8 dage om måneden. Forslagene bliver bedre, jo mere du får med.</p>` : ''}
-    <button class="btn small soft" style="margin-top:10px" data-act="plan-open">📅 Lav næste års budget</button></div>`;
+    <button class="btn small soft" style="margin-top:10px" data-act="plan-open">🧭 Lav næste års budget</button></div>`;
 }
 function planList(){
   const its = activeItems().filter(i => (i.kind === 'var' || i.kind === 'fixed') && monthly(i) >= 0);
@@ -1818,7 +1818,7 @@ function planStep(){
   const P = UI.plan; if (P.i >= P.list.length) return planResult();
   const it = itemById(P.list[P.i]), f = FREQ[it.freq || 'm'], sg = itemSuggestion(it), cur = P.ch[it.id] ?? it.amount, n = closedKeys().slice(-12).length;
   const sgAmt = sg ? Math.round(sg.nw / f.f) : null;
-  openSheet(`<div class="between"><b>📅 Næste års budget</b><span class="tiny muted">${P.i + 1} af ${P.list.length}</span></div>
+  openSheet(`<div class="between"><b>🧭 Næste års budget</b><span class="tiny muted">${P.i + 1} af ${P.list.length}</span></div>
     <div class="bar thin" style="margin:6px 0 12px"><i style="width:${(P.i + 1) / P.list.length * 100}%"></i></div>
     <div class="sh"><span class="ic">${it.ic || ACC[accOf(it)].icon}</span><div><b>${esc(itemFull(it))}</b><div class="small muted">Nu: ${kr(it.amount)} ${f.label}${it.freq && it.freq !== 'm' ? ` (${kr(Math.round(monthly(it)))}/md)` : ''}</div></div></div>
     ${it.kind === 'var' && n >= 3 && !isReserve(it) ? `<p class="small" style="margin:10px 0 0">Brugt i snit <b>${kr(Math.round(itemStats(it, closedKeys().slice(-12)).avg))}/md</b> de sidste ${n} måneder.</p>` : ''}
@@ -1834,7 +1834,7 @@ function planResult(){
   const P = UI.plan, rows = Object.entries(P.ch).map(([id, v]) => ({it: itemById(id), v})).filter(x => x.it && x.v !== x.it.amount);
   const d = Math.round(planDelta()), t = totals(), restAfter = Math.round(t.inc - t.out - d), freed = -d;
   const pots = [S.dreams.find(x => x.pot === 'opsparing' && x.on), buffer() && !bufferFull() ? buffer() : null].filter(Boolean);
-  openSheet(`<h3>📅 Dit nye budget</h3>
+  openSheet(`<h3>🧭 Dit nye budget</h3>
     ${rows.length ? `<div class="card" style="padding:4px 14px">${rows.map(({it, v}) => { const dm = (v - it.amount) * FREQ[it.freq || 'm'].f; return `<div class="small" style="padding:8px 0;border-top:1px solid var(--line)"><div>${it.ic || '•'} ${esc(itemFull(it))}</div><div class="between" style="margin-top:2px"><span class="muted">${kr(it.amount)} → <b style="color:var(--ink)">${kr(v)}</b> ${FREQ[it.freq || 'm'].short}</span><b style="color:${dm > 0 ? 'var(--warm)' : 'var(--accent)'}">${dm > 0 ? '+' : '−'}${kr(Math.abs(Math.round(dm)))}/md</b></div></div>`; }).join('')}</div>`
       : '<p class="small muted">Ingen ændringer endnu.</p>'}
     ${rows.length ? (freed > 0 ? `<div class="card soft"><b>Du frigør ${kr(freed)}/md – ${kr(freed * 12)} om året.</b><p class="small" style="margin:6px 0 4px">Hvad skal de bruges til?</p>
@@ -2303,8 +2303,8 @@ function vMore(){
     <div class="li" data-act="tab" data-tab="paamind"><div class="ic">🔔</div><div class="grow">Daglig påmindelse<div class="tiny muted">Sådan sætter du den op på iPhone</div></div>›</div>
     ${feat('report') ? `<div class="li" data-act="tab" data-tab="rapport"><div class="ic">📊</div><div class="grow">Månedsrapport<div class="tiny muted">Statistik og feedback for hver måned</div></div>›</div>` : ''}
     ${feat('tools') ? `<div class="li" data-act="tab" data-tab="aar"><div class="ic">📅</div><div class="grow">Årsoverblik<div class="tiny muted">Hvornår kommer de store regninger?</div></div>›</div>` : ''}
-    ${feat('tools') ? `<div class="li" data-act="tab" data-tab="juster"><div class="ic">🎯</div><div class="grow">Justér efter virkeligheden<div class="tiny muted">Sammenlign budget med det, du faktisk brugte</div></div>›</div>` : ''}
-    <div class="li" data-act="plan-open"><div class="ic">📅</div><div class="grow">Lav næste års budget<div class="tiny muted">Gå posterne igennem med det, du faktisk har brugt</div></div>›</div>
+    ${feat('tools') && closedKeys().length < 3 ? `<div class="li" data-act="tab" data-tab="juster"><div class="ic">🎯</div><div class="grow">Justér efter virkeligheden<div class="tiny muted">Sammenlign budget med det, du faktisk brugte</div></div>›</div>` : ''}
+    <div class="li" data-act="plan-open"><div class="ic">🧭</div><div class="grow">Lav næste års budget<div class="tiny muted">Gå posterne igennem med det, du faktisk har brugt</div></div>›</div>
     <div class="li" data-act="xl-menu"><div class="ic">📊</div><div class="grow">Excel<div class="tiny muted">Hent budgettet som Excel – ret det – og upload det igen</div></div>›</div>
     <div class="li" data-act="tab" data-tab="backup"><div class="ic">☁️</div><div class="grow">Backup og ny telefon<div class="tiny muted">${c ? 'Automatisk backup er slået til' : 'Ingen automatisk backup'}</div></div>›</div>
   </div>
@@ -2324,7 +2324,7 @@ function vAdjust(){
   const pk = useCur ? curPeriod().key : k;
   const p = periodFor(fromIso(pk));
   const factor = useCur ? periodDays(p) / Math.max(1, periodDays(p) - daysLeft(p) + 1) : 1;
-  const items = activeItems().filter(i => i.kind === 'var' && i.freq === 'm');
+  const items = activeItems().filter(i => i.kind === 'var' && i.freq === 'm' && !isReserve(i) && !savMapped(i));
   const rows = items.map(it => {
     const spent = useCur
       ? S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === it.id).reduce((s, e) => s + e.amount, 0) * factor
@@ -2343,7 +2343,7 @@ function vAdjust(){
       <div><div class="iname">${r.it.ic || ''} ${esc(itemFull(r.it))}</div><div class="isub">Budget ${kr(r.b)} · ${useCur ? 'forventet' : 'brugt'} ${kr(r.spent)}</div></div>
       ${r.spent < 1 ? `<span class="pill">Ikke brugt</span>` : r.off && r.sug !== Math.round(r.b) ? `<button class="btn small soft" data-act="adjust" data-id="${r.it.id}" data-v="${r.sug}">Sæt til ${krs(r.sug)}</button>` : `<span class="pill ok">Passer</span>`}
     </div>`).join('')}</div>
-  <p class="tiny muted">Poster, der betales en gang imellem (f.eks. tandlæge og gaver), er ikke med her, fordi de ikke kommer hver måned. "Ikke brugt" kan også betyde, at du har glemt at skrive det ind.</p>
+  <p class="tiny muted">Poster, der spares op (f.eks. tandlæge og gaver), er ikke med her, fordi de ikke kommer hver måned. Efter 3 måneder afløses denne side af "Lav næste års budget", som bruger flere måneders tal. "Ikke brugt" kan også betyde, at du har glemt at skrive det ind.</p>
   <p class="tiny muted">Når du ændrer et beløb, ændres også det, der skal overføres i banken. Tjek planen for banken bagefter.</p>`;
 }
 function vReminder(){
