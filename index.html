@@ -232,7 +232,7 @@ details.fold[open]>summary::after{transform:rotate(90deg)}
 <script>
 'use strict';
 /* =========================================================
-   Mit budget – testversion
+   Mit budget
    Data gemmes lokalt på telefonen (localStorage) og kan
    sikkerhedskopieres krypteret til Cloudflare med en kode.
    ========================================================= */
@@ -790,7 +790,7 @@ function wHousehold(){
   <div class="card">
     <label class="f" style="margin-top:0">Voksne</label>
     ${seg('household.adults', h.adults, [[1, 'Kun mig'], [2, 'To voksne']])}
-    ${h.adults === 2 ? `<label class="f">Hvad hedder den anden voksne?</label><input data-in="partner" value="${esc(h.partnerName || '')}" placeholder="Navn"><p class="tiny muted" style="margin:8px 0 0">I testversionen laver I ét fælles budget.</p>` : ''}
+    ${h.adults === 2 ? `<label class="f">Hvad hedder den anden voksne?</label><input data-in="partner" value="${esc(h.partnerName || '')}" placeholder="Navn"><p class="tiny muted" style="margin:8px 0 0">I laver ét fælles budget. Bagefter kan I dele det, så I begge kan skrive køb ind.</p>` : ''}
     <label class="f">Hvordan bor du?</label>
     ${seg('household.housing', h.housing || 'leje', [['leje', 'Leje'], ['andel', 'Andel'], ['hus', 'Ejer/hus']])}
     <label class="f">Har du bil?</label>
@@ -1087,19 +1087,6 @@ function wOverview(){
     </table>
   </div>
   ${msg}`;
-}
-function bankPlan(){
-  const t = totals();
-  return ACCOUNTS.filter(a => t.per[a.id] > 0).map(a => {
-    const its = activeItems().filter(it => accOf(it) === a.id);
-    let what;
-    if (a.id === 'buffer') what = 'Til det uventede';
-    else if (a.id === 'invest') what = S.invest.list.map(x => `${x.name || 'Investering'} (${kr(x.monthly)})`).join(', ');
-    else if (a.id === 'droemme') what = realDreams().map(d => d.name || 'Drøm').join(', ') || 'Opsparing';
-    else what = its.map(itemFull).slice(0, 6).join(', ') + (its.length > 6 ? ' m.m.' : '');
-    const hasVar = its.some(i => i.kind === 'var');
-    return {a, amount: t.per[a.id], what, card: a.card && hasVar, fixed: its.filter(i => i.kind === 'fixed')};
-  });
 }
 function transferDay(){
   return S.payday.mode === 'last' ? 'samme dag som lønnen går ind (sidste hverdag i måneden)' : `samme dag som lønnen går ind (d. ${S.payday.day}. – eller hverdagen før, hvis det er en weekend)`;
@@ -1695,7 +1682,7 @@ function bankHtml(where){
     <button class="btn soft small" style="margin-top:10px" data-act="bal-open">✍️ Skriv saldo på kontiene</button>
     ${twoAdults() ? '' : totals().rest >= 1 ? `<p class="tiny muted" style="margin:8px 0 0">Resten, ca. ${kr(Math.round(totals().rest))}, bliver stående på ${esc(srcName())} som luft.</p>` : ''}
   </div>
-  ${yearly.length ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på budgetkontoen, så sæt gerne et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
+  ${yearly.length && Date.now() - (S.created || 0) < 100 * DAY ? `<div class="card amber small"><p style="margin:0"><b>De første måneder:</b> ${yearly.map(i => esc(i.name)).join(', ')} betales kun en gang imellem. Pengene skal nå at blive sparet op på budgetkontoen, så sæt gerne et lille startbeløb ind. <button class="btn link small" data-act="tab" data-tab="aar">Se årsoverblikket ›</button></p></div>` : ''}
 <!--S4-->  <h2>4. Tjekliste <span class="pill ${done === cl.length ? 'ok' : ''}">${done} af ${cl.length}</span></h2>
   <div class="card">${cl.map(c => `<div class="chk ${S.checklist[c.k] ? 'done' : ''}" data-act="chk" data-k="${c.k}"><div class="box">${S.checklist[c.k] ? '✓' : ''}</div><div class="t small">${c.t}</div></div>`).join('')}</div>
   <p class="tiny muted">Du behøver ikke gøre det hele i dag. Appen husker, hvad du har krydset af – og siger til, hvis beløbene skal rettes, når du ændrer budgettet.</p>`;
@@ -1723,21 +1710,6 @@ function homeMessage(d){
   if (r >= 0.9) return 'Du er lige på sporet.';
   if (r >= 0.6) return 'Lidt stramt, men helt til at klare.';
   return 'Der er ikke så meget tilbage. Et par rolige dage gør en forskel.';
-}
-function weekLine(){
-  const now = new Date(), wd = (now.getDay() + 6) % 7; // mandag = 0
-  if (wd < 4) return '';
-  const monday = sod(new Date(now - wd * DAY));
-  const p = curPeriod();
-  const from = Math.max(monday.getTime(), p.start.getTime());
-  const days = Math.round((sod(now) - from) / DAY) + 1;
-  const accs = ['hverdag', 'tantfjas'];
-  const budget = accs.reduce((s, a) => s + accBase(a), 0) / periodDays(p) * days;
-  const week = S.entries.filter(e => e.type === 'expense' && accs.includes(e.acc) && e.ts >= from);
-  if (!week.length || S.created > monday.getTime()) return '';
-  const spent = week.reduce((s, e) => s + e.amount, 0);
-  if (spent < budget - 50) return `En rolig uge – ${kr(budget - spent)} under det planlagte.`;
-  return '';
 }
 const TG = (id, name, ic, item) => ({id, name, ic, item});
 const TAGS = {
@@ -2038,16 +2010,6 @@ function ring(frac, color, ic){
   const r = 20, c = 2 * Math.PI * r, f = Math.min(1, Math.max(0, frac));
   return `<div class="ring"><svg width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="${r}" fill="none" stroke="#EFE9E0" stroke-width="5"/>${f > 0 ? `<circle cx="23" cy="23" r="${r}" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}"/>` : ''}</svg><span>${ic}</span></div>`;
 }
-function postCard(r){
-  let frac = 0, color = 'var(--accent)', lf, w = false;
-  if (r.rare || r.budget <= 0){ lf = `${kr(r.spent)} brugt`; color = '#C9BFAF'; frac = r.spent > 0 ? 1 : 0; }
-  else {
-    const left = r.budget - r.spent; frac = r.spent / r.budget;
-    if (left < 0){ color = 'var(--warm)'; lf = `${kr(-left)} over`; w = true; }
-    else { lf = `${kr(left)} tilbage`; if (frac > elapsed() + 0.2 && frac > 0.4) color = 'var(--amber)'; }
-  }
-  return `<button class="pcard" data-act="post-open" data-k="${r.key}">${ring(frac, color, r.ic)}<div style="min-width:0"><div class="nm">${esc(r.short || r.name.replace(' og andet', ''))}</div><div class="lf ${w ? 'w' : ''}">${lf}</div></div></button>`;
-}
 function nextNudge(){
   if (!S.setupDone) return null;
   const now = Date.now(), days = (now - (S.created || now)) / DAY, n = S.entries.filter(e => e.type === 'expense').length, sn = S.snooze || {};
@@ -2288,7 +2250,6 @@ function openGroup(k){
   openSheet(`<div class="sh"><span class="ic">${G.ic}</span><div><b>${esc(G.name)}${G.sub ? ' · ' + esc(G.sub) : ''}</b><div class="small muted">${head}</div></div></div>
     <input id="amt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
     ${G.simple ? `<p class="small muted" style="margin:10px 0 0">${G.hint}</p>` : `<div class="chips ${G.tags.length > 5 ? 'scroll2' : ''}" id="chips">${chipsHtml(G)}</div>
-    <div id="addTag"></div>
     <p class="tiny muted" id="catHint" style="margin:4px 0 0"></p>`}
     <div class="between" style="margin-top:8px"><button class="btn link small" style="padding:0" data-act="note-show" id="noteBtn">＋ Note</button>${!G.simple && feat('cats') ? `<button class="btn link small" style="padding:0" data-act="tag-edit">✏️ Tilpas kategorier</button>` : ''}</div>
     <input id="note" placeholder="${G.simple ? 'Note – f.eks. en bog eller hobby' : 'Note'}" style="margin-top:8px;display:none" enterkeyhint="done">
@@ -2518,7 +2479,7 @@ function vMore(){
   <div class="card">
     <div class="li" data-act="reset"><div class="ic">↺</div><div class="grow" style="color:var(--warm)">Start forfra<div class="tiny muted">Sletter alt på denne telefon</div></div></div>
   </div>
-  <p class="tiny muted center">Mit budget · testversion</p>`;
+  <p class="tiny muted center">Mit budget</p>`;
 }
 const back = () => `<button class="btn link" data-act="tab" data-tab="mere">‹ Mere</button>`;
 function reconSummary(){
@@ -2645,7 +2606,6 @@ function reconIsDue(b, now = Date.now()){
   return now >= from && last < from;
 }
 function reconDue(){ return S.setupDone ? reconDefs().filter(b => reconIsDue(b)) : []; }
-function reconAccounts(){ return reconDefs(); }
 
 function openRecon(){
   const defs = reconDefs(); if (!defs.length){ toast('Der er ingen konti at afstemme.'); return; }
@@ -3121,11 +3081,6 @@ function closePeriod(oldKey, curKey){
 
 /* ======================= BACKUP ======================= */
 const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-function newCode(){
-  const b = crypto.getRandomValues(new Uint8Array(20)); let s = '';
-  for (let i = 0; i < 20; i++){ s += ALPH[b[i] & 31]; if (i % 5 === 4 && i < 19) s += '-'; }
-  return s;
-}
 const normCode = c => String(c).toUpperCase().replace(/[^A-Z0-9]/g, '');
 const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
 function b64(u8){ let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
@@ -3386,10 +3341,6 @@ const ACT = {
   'tag-hide': el => { S.tagHide = S.tagHide || {}; const h = S.tagHide[UI.grp] = S.tagHide[UI.grp] || [], i = h.indexOf(el.dataset.id); if (i >= 0) h.splice(i, 1); else h.push(el.dataset.id); save(); openTagEdit(UI.grp); },
   'tag-del': el => { const l = (S.customTags || {})[UI.grp] || []; S.customTags[UI.grp] = l.filter(t => t.id !== el.dataset.id); save(); openTagEdit(UI.grp); },
   'tag-new': () => { const n = $('#ntName').value.trim(); if (!n) return $('#ntName').focus(); S.customTags = S.customTags || {}; (S.customTags[UI.grp] = S.customTags[UI.grp] || []).push({id: 'c' + uid(), name: n, ic: $('#ntIc').value.trim() || '🏷️', item: null}); save(); openTagEdit(UI.grp); toast(`${esc(n)} er tilføjet.`); },
-  'tag-add': () => { $('#addTag').innerHTML = `<div class="row" style="margin-top:8px"><input id="newTag" placeholder="F.eks. Ridning" style="flex:1"><button class="btn small" data-act="tag-save">Tilføj</button></div>`; $('#newTag').focus(); },
-  'tag-save': () => { const n = $('#newTag').value.trim(); if (!n) return; S.customTags = S.customTags || {}; const id = 'c' + uid();
-    (S.customTags[UI.grp] = S.customTags[UI.grp] || []).push({id, name: n, ic: '🏷️', item: null}); UI.chip = id; save();
-    $('#chips').innerHTML = chipsHtml(groupByKey(UI.grp)); $('#addTag').innerHTML = ''; },
   chip: el => { UI.chip = el.dataset.id; document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.id === UI.chip)); },
   'post-open': el => { UI.postKey = el.dataset.k; if (UI.tab !== 'rapport') UI.postPk = null; UI.tab = 'post'; render(); window.scrollTo(0, 0); },
   'acc-open': el => { UI.accId = el.dataset.id; UI.tab = 'konto'; render(); },
@@ -3494,12 +3445,7 @@ const ACT = {
     if (v === 'save'){ it.save = true; it.saveSince = Date.now(); it.saveStart = 0; it.roll = false; delete it.rollSince; }
     else { it.save = false; delete it.saveSince; delete it.saveStart; it.roll = v === 'roll'; if (v === 'roll') it.rollSince = Date.now(); else delete it.rollSince; }
     save(); rerenderKeep(); toast({month: `${esc(it.name)} starter forfra hver måned.`, roll: `${esc(it.name)}: det, du ikke bruger, bliver stående og vokser.`, save: `${esc(it.name)} spares nu op under Sat til side.`}[v]); },
-  'item-roll': el => { const it = itemById(el.dataset.id), on = el.dataset.v === '1'; if (!it || isRoll(it) === on) return;
-    it.roll = on; if (on) it.rollSince = Date.now(); else delete it.rollSince;
-    save(); rerenderKeep(); toast(on ? `${esc(it.name)}: det, du ikke bruger, bliver stående og vokser.` : `${esc(it.name)} starter forfra hver måned.`); },
-  'item-save': el => { const it = itemById(el.dataset.id), on = el.dataset.v === '1'; if (!it || isReserve(it) === on) return;
-    it.save = on; if (on){ it.saveSince = Date.now(); it.saveStart = 0; } else { delete it.saveSince; delete it.saveStart; }
-    save(); rerenderKeep(); toast(on ? `${esc(it.name)} lægges nu til side hver måned.` : `${esc(it.name)} tæller nu med i de daglige penge.`); }, 'env-open': el => openEnv(el.dataset.k),
+  'env-open': el => openEnv(el.dataset.k),
   'feat-level': el => { const from = (S.features || {}).level || 1; S.features = {level: Number(el.dataset.v), on: {}}; if (S.features.level > from) setTimeout(() => levelUpSheet(from, S.features.level), 300); save(); rerenderKeep(); toast(`${LEVELS[S.features.level].ic} ${LEVELS[S.features.level].name} er slået til.`); },
   'nudge-yes': el => { const k = el.dataset.k; S.features = S.features || {level: 1, on: {}}; if (k === 'full') S.features = {level: 3, on: {}}; else S.features.on = {...(S.features.on || {}), [k]: true}; save();
     const go = {bank: 'bank', report: 'rapport'}[k]; if (go){ UI.tab = go; render(); window.scrollTo(0, 0); } else rerenderKeep(); toast('Slået til. Du kan altid ændre det under Mere → Funktioner.'); },
@@ -3538,9 +3484,6 @@ const ACT = {
   'login-load': async () => { const L = UI.pendingLogin; try { await loadFromBlob(await deriveLogin(L.email, L.pw), L.blob, {email: L.email, pw: L.pw}); } catch (e) { toast('Kunne ikke åbne backuppen.'); } },
   'login-overwrite': () => askConfirm('Erstatte backuppen med det, der er på telefonen nu? Den gamle backup bliver overskrevet.', 'Erstat', () => { const L = UI.pendingLogin; finishLogin(L.email, L.pw, L.mail); }),
   'restore-code-open': openRestoreCode, 'restore-code-go': restoreCodeGo,
-  'code-toggle': () => { UI.showCode = !UI.showCode; rerenderKeep(); },
-  'code-copy': () => copyText(S.backup.cloud.code),
-  'code-copy-pending': () => copyText(UI.pendingCode),
   'restore-open': openRestore,
   'restore-go': restoreGo,
   'file-save': fileSave,
@@ -3969,6 +3912,7 @@ function buildDemo(kind){
   S.tagUse = {}; S.entries.forEach(e => { if (!e.tag) return; const g = Object.values(G).find(g => g.item ? g.item === e.item : (g.allTags || []).some(t => t.id === e.tag) && (g.key !== 'tantfjas' || e.acc === 'tantfjas')); if (!g) return; const u = S.tagUse[g.key] = S.tagUse[g.key] || {}; u[e.tag] = (u[e.tag] || 0) + 1; });
   try { S.bankAck = {}; standingOrders().forEach(t => { S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; }); } catch (e) {}
   S._ackInit = true;
+  try { checklist().forEach(c => { S.checklist[c.k] = true; }); } catch (e) {} // eksemplet har kørt et stykke tid, så banken er sat op
   UI.screen = 'main'; UI.tab = 'hjem';
   save(true);
 }
