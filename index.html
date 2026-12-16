@@ -87,7 +87,7 @@ label.f{display:block;font-size:14px;color:var(--muted);margin:12px 0 5px}
 .env:before{content:"";position:absolute;left:0;right:0;top:0;height:5px;background:var(--envc,#C9BFAF);opacity:.9}
 .env .en{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 .env .ev{font-weight:700;font-size:18px;margin-top:2px;white-space:nowrap}
-.env .es{font-size:11.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.env .es{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.25;overflow-wrap:anywhere}
 .env .eb{height:4px;border-radius:4px;background:#EFE9E0;margin-top:7px;overflow:hidden}.env .eb i{display:block;height:100%;background:var(--envc,var(--accent))}
 .pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .pcard{all:unset;box-sizing:border-box;cursor:pointer;background:#fff;border-radius:16px;padding:12px;display:flex;gap:10px;align-items:center;box-shadow:0 1px 2px rgba(60,50,30,.05),0 2px 10px rgba(60,50,30,.05);min-width:0}
@@ -1900,6 +1900,7 @@ function itemStats(it, keys){ const sums = keys.map(k => spentIn(k, e => e.item 
 function catsIn(k){ const by = {}; S.entries.filter(e => e.p === k && e.type === 'expense').forEach(e => { const l = entryLabel(e), nm = l.t.replace(/ – .*$/, ''); (by[nm] = by[nm] || {ic: l.ic, sum: 0}).sum += e.amount; }); return by; }
 function itemSuggestion(it, keys = closedKeys().slice(-12)){
   if (it.kind !== 'var' || isReserve(it) || savMapped(it) || keys.length < 3) return null;
+  if ((it.freq || 'm') !== 'm' && keys.length < 12) return null; // årlige/kvartalsvise poster kan først vurderes efter et helt år
   const b = monthly(it), st = itemStats(it, keys);
   if (st.used === 0 && b > 0) return {kind: 'unused', nw: 0, st, b};
   if (b > 0 && st.avg < b * 0.85 && b - st.avg >= 100){ const nw = roundUp(st.avg * 1.05, 50); if (b - nw >= 50) return {kind: 'under', nw, st, b}; }
@@ -1913,7 +1914,7 @@ function insights(){
   activeItems().filter(i => i.kind === 'var').forEach(it => { const sg = itemSuggestion(it, keys); if (!sg) return;
     if (sg.kind === 'under') out.push({w: sg.b - sg.nw, ic: '💚', t: `<b>${nm(it)}</b>: i snit ${kr(Math.round(sg.st.avg))} af ${kr(Math.round(sg.b))} de sidste ${keys.length} måneder. Sættes den til ${kr(sg.nw)}, frigør du ${kr(Math.round(sg.b - sg.nw))}/md.`, save: sg.b - sg.nw});
     if (sg.kind === 'unused') unused.push(it);
-    if (sg.kind === 'over') out.push({w: sg.st.avg - sg.b, ic: '🟠', t: `<b>${nm(it)}</b>: i snit ${kr(Math.round(sg.st.avg))}, men budgettet er ${kr(Math.round(sg.b))}. Et ærligt budget ville være ca. ${kr(sg.nw)} – eller find de ${kr(Math.round(sg.st.avg - sg.b))} et andet sted.`});
+    if (sg.kind === 'over') out.push({w: sg.st.avg - sg.b, ic: '🟠', t: `<b>${nm(it)}</b>: i snit ${kr(Math.round(sg.st.avg))}, men budgettet er ${kr(Math.round(sg.b))} om måneden. Et ærligt budget ville være ca. ${kr(sg.nw)} – eller find de ${kr(Math.round(sg.st.avg - sg.b))} et andet sted.`});
   });
   if (unused.length){ const sum = unused.reduce((x, it) => x + monthly(it), 0);
     out.push({w: sum, ic: '💤', save: sum, t: `${unused.length === 1 ? `<b>${nm(unused[0])}</b> er` : `<b>${unused.length} poster</b> er`} ikke brugt de sidste ${keys.length} måneder${unused.length > 1 ? ': ' + unused.map(nm).join(', ') : ''}. Bruges ${unused.length > 1 ? 'de' : 'den'} stadig – eller køber du det på en anden knap? Samlet ${kr(Math.round(sum))}/md.`}); }
@@ -2223,7 +2224,7 @@ function estBanner(){
 function openEst(){
   const loen = S.income.find(i => i.id === 'loen'), list = estItems(), lo = loen && loen.on && loen.est;
   const row = (ic, name, inAttr, amt, fr, okAttr) => `<div style="display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:9px 0;border-top:1px solid var(--line)">
-    <div class="small" style="min-width:0">${ic} ${esc(name)}<div class="tiny muted">${FREQ[fr || 'm'].label}</div></div>
+    <div class="small" style="min-width:0;overflow-wrap:anywhere">${ic} ${esc(name)}<div class="tiny muted">${FREQ[fr || 'm'].label}</div></div>
     <input ${inAttr} inputmode="decimal" value="${amt || ''}" style="width:92px;padding:8px 10px">
     <button class="btn small soft" style="padding:8px 12px" ${okAttr} aria-label="Beløbet passer">✓</button></div>`;
   const body = (lo ? row('💰', 'Løn efter skat', 'data-in="inc-amt" data-id="loen"', loen.amount, loen.freq, 'data-act="est-ok" data-id="loen" data-inc="1"') : '')
@@ -3834,6 +3835,8 @@ function buildDemo(kind){
   const want = new Map(L.map(x => [x[0], x]));
   S.items.forEach(it => { const w = want.get(it.id); if (!w){ it.on = false; return; } it.on = true; it.amount = w[1]; it.freq = w[2] || 'm'; it.touched = !est.includes(it.id); if (it.kind === 'fixed' && it.freq !== 'm' && !it.mStart) it.mStart = 1; });
   syncPersons();
+  // sjældne udgifter har allerede sparet lidt op, så Sat til side ikke starter i minus
+  S.items.forEach(it => { if (it.on && isReserve(it)){ it.saveSince = t0; it.saveStart = (it.freq || 'm') === 'm' ? 0 : Math.round(monthly(it) * 6); } });
   S.dreams = [{id: 'buffer', name: 'Buffer', emoji: '🛟', target: par ? 30000 : 15000, monthly: 500, saved: par ? 18500 : 6500, isBuffer: true},
     {id: 'rejse', pot: 'rejse', name: 'Rejse', emoji: '✈️', monthly: par ? 1500 : 400, saved: par ? 7400 : 1600, target: 0, on: true},
     {id: 'opsparing', pot: 'opsparing', name: 'Opsparing', emoji: '💰', monthly: par ? 1200 : 300, saved: par ? 5300 : 900, target: 0, on: true}];
