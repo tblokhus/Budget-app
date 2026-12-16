@@ -208,7 +208,7 @@ tr.go td:first-child:after{content:' ›';color:var(--muted)}
 .tour-card{position:fixed;left:16px;right:16px;max-width:460px;margin:0 auto;background:var(--card,#fff);color:var(--ink);border-radius:18px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 details.fold{margin-top:16px;border-top:1px solid var(--line);padding-top:4px}
 details.fold>summary{cursor:pointer;font-weight:700;font-size:17px;padding:10px 0;list-style:none;display:flex;align-items:center;gap:8px}
-details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::-webkit-details-marker,details.owed>summary::-webkit-details-marker{display:none}
 details.fold>summary::after{content:'›';margin-left:auto;transition:transform .2s;font-size:20px;opacity:.6}
 details.fold[open]>summary::after{transform:rotate(90deg)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -1114,7 +1114,7 @@ const twoAdults = () => (S.household || {}).adults === 2;
 const ownPay = () => twoAdults() && S.payMode === 'own';
 /* "eget kort – afregn senere": køb på fælles knapper betales med eget kort og afregnes fra kuverten bagefter */
 const unsettled = e => ownPay() && e.type === 'expense' && !!e.by && e.ts >= (S.payModeSince || 0) && !e.settled && !isPrivateEntry(e) && !String(entryBank(e)).startsWith('own:');
-function owedBy(p = myPerson()){ const by = {}; S.entries.filter(e => unsettled(e) && e.by === p).forEach(e => { const k = entryBank(e); (by[k] = by[k] || {k, name: envName(k), sum: 0, n: 0}).sum += e.amount; by[k].n++; }); return Object.values(by).sort((a, b) => b.sum - a.sum); }
+function owedBy(p = myPerson()){ const by = {}; S.entries.filter(e => unsettled(e) && e.by === p).forEach(e => { const k = entryBank(e); (by[k] = by[k] || {k, name: envName(k), sum: 0, n: 0, list: []}).sum += e.amount; by[k].n++; by[k].list.push(e); }); return Object.values(by).sort((a, b) => b.sum - a.sum); }
 const owedTotal = (p) => Math.round(owedBy(p).reduce((x, o) => x + o.sum, 0));
 const salaryOnForbrug = () => !twoAdults() && S.salaryOnForbrug !== false;
 const srcName = () => salaryOnForbrug() ? envName('forbrug') : 'Lønkonto';
@@ -2082,7 +2082,10 @@ function openOwed(){
   const o = owedBy(), t = owedTotal();
   openSheet(`<div class="sh"><span class="ic">💸</span><div><b>Til afregning</b><div class="small muted">${kr(t)} har du lagt ud med dit eget kort</div></div></div>
     <p class="small" style="margin:10px 0 6px">Overfør i netbanken fra kuverterne til din lønkonto:</p>
-    <div class="card" style="padding:2px 14px">${o.map(x => `<div class="between small" style="padding:9px 0;border-top:1px solid var(--line)"><span>Fra <b>${esc(x.name)}</b> <span class="tiny muted">(${x.n} køb)</span></span><b>${kr(Math.round(x.sum))}</b></div>`).join('') || '<p class="small muted">Intet at afregne.</p>'}</div>
+    <div class="card" style="padding:2px 14px">${o.map((x, i) => `<details class="owed" style="border-top:${i ? '1px solid var(--line)' : '0'}"${o.length === 1 ? ' open' : ''}>
+      <summary class="between small" style="padding:10px 0;cursor:pointer;list-style:none"><span>Fra <b>${esc(x.name)}</b> <span class="tiny muted">· ${x.n} køb ›</span></span><b>${kr(Math.round(x.sum))}</b></summary>
+      <div style="padding:0 0 8px">${x.list.sort((a, b) => b.ts - a.ts).map(e => { const l = entryLabel(e); return `<div class="li" style="padding:7px 0" data-act="entry-edit" data-id="${e.id}"><div class="ic" style="font-size:17px">${l.ic}</div><div class="grow small" style="min-width:0">${esc(l.t)}<div class="tiny muted">${fmtDate(new Date(e.ts))}${e.note ? ' · ' + esc(e.note) : ''}</div></div><div class="small" style="white-space:nowrap">${kr(e.amount)}</div></div>`; }).join('')}</div></details>`).join('') || '<p class="small muted">Intet at afregne.</p>'}</div>
+    ${o.length ? '<p class="tiny muted" style="margin:6px 0 0">Tryk på et køb for at rette eller slette det.</p>' : ''}
     <p class="tiny muted">Indtil du har overført, regner appen pengene som stående på kuverten – så afstemningen med banken passer stadig.</p>
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Senere</button>${t ? '<button class="btn" data-act="owed-done">Jeg har overført</button>' : ''}</div>`);
 }
@@ -3500,10 +3503,10 @@ const ACT = {
   'todream-save': el => saveToDream(el.dataset.id),
   'dream-new': () => { ACT['dream-add'](); UI.edit = true; UI.screen = 'wizard'; S.step = steps().indexOf('droemme'); render(); },
   'dream-edit': () => { UI.edit = true; UI.screen = 'wizard'; S.step = steps().indexOf('droemme'); render(); },
-  'entry-edit': el => openEntryEdit(el.dataset.id),
+  'entry-edit': el => { UI.fromOwed = !!el.closest('details.owed'); openEntryEdit(el.dataset.id); },
   'entry-save': el => { const e = S.entries.find(x => x.id === el.dataset.id); const a = parseAmount($('#eeAmt').value); if (!(a > 0)) return; e.amount = a; e.mt = Date.now(); e.note = $('#eeNote').value.trim();
-    const dv = $('#eeDate') && $('#eeDate').value; if (dv && dv !== iso(new Date(e.ts))){ const d = fromIso(dv); d.setHours(12); e.ts = d.getTime(); e.p = periodFor(d).key; } save(); closeSheet(); rerenderKeep(); toast('Rettet.'); },
-  'entry-del': el => { removeEntry(el.dataset.id); closeSheet(); toast('Slettet.'); },
+    const dv = $('#eeDate') && $('#eeDate').value; if (dv && dv !== iso(new Date(e.ts))){ const d = fromIso(dv); d.setHours(12); e.ts = d.getTime(); e.p = periodFor(d).key; } save(); closeSheet(); rerenderKeep(); toast('Rettet.'); if (UI.fromOwed){ UI.fromOwed = false; if (owedTotal()) openOwed(); } },
+  'entry-del': el => { removeEntry(el.dataset.id); closeSheet(); toast('Slettet.'); if (UI.fromOwed){ UI.fromOwed = false; rerenderKeep(); if (owedTotal()) openOwed(); } },
   'close-period': el => closePeriod(el.dataset.old, el.dataset.cur),
   adjust: el => { const it = itemById(el.dataset.id); it.amount = Number(el.dataset.v); it.freq = 'm'; it.touched = true; save(); rerenderKeep(); toast(`${esc(it.name)} er nu ${kr(it.amount)} om måneden.`); },
   'confirm-ok': () => { const fn = UI.confirmFn; UI.confirmFn = null; closeSheet(); if (fn) fn(); },
