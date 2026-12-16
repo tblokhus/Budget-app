@@ -3134,7 +3134,7 @@ async function decryptBlob(key, txt){
   return JSON.parse(new TextDecoder().decode(pt));
 }
 let cloudTimer = null, cloudBusy = false;
-function scheduleCloud(){ clearTimeout(cloudTimer); cloudTimer = setTimeout(cloudPush, 2500); }
+function scheduleCloud(){ if (cloudTimer) return; cloudTimer = setTimeout(() => { cloudTimer = null; cloudPush(); }, 60000); }
 async function cloudPush(){
   const c = S.backup.cloud; if (!c || cloudBusy) return false;
   cloudBusy = true;
@@ -3329,6 +3329,7 @@ const ACT = {
   'edit-bolig': () => { UI.edit = true; UI.screen = 'wizard'; const k = steps().indexOf('bolig'); S.step = k >= 0 ? k : 0; render(); window.scrollTo(0, 0); },
   'est-open': openEst, 'est-done': () => { closeSheet(); rerenderKeep(); },
   'est-ok': el => { if (el.dataset.inc){ const l = S.income.find(i => i.id === el.dataset.id); if (l) l.est = false; } else { const it = itemById(el.dataset.id); if (it) it.touched = true; } save(); openEst(); },
+  'copy-join': el => copyText(el.dataset.c),
   'demo-open': () => openSheet(`<h3>👀 Se et eksempel</h3><p class="small muted">Et færdigt budget med tre måneders køb, så du kan trykke rundt i det hele. Det ligger for sig selv – dine egne tal bliver ikke rørt.</p>
     <button class="btn mt" data-act="demo-start" data-v="single">👤 Enlig med et barn</button><p class="tiny muted center" style="margin:4px 0 0">Sofie og Emil på 9 år</p>
     <button class="btn mt" data-act="demo-start" data-v="par">👥 Par med et barn</button><p class="tiny muted center" style="margin:4px 0 0">Anna og Mads med Ida – kan deles mellem to telefoner</p>
@@ -3574,7 +3575,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible'){ if (S.sync) syncNow(); if (UI.screen === 'main' && !$('#sheet').classList.contains('show')){ render(); checkRollover(); } }
-  else if (S.backup.cloud && cloudTimer){ clearTimeout(cloudTimer); cloudPush(); }
+  else if (S.backup.cloud && cloudTimer){ clearTimeout(cloudTimer); cloudTimer = null; cloudPush(); }
 });
 
 /* ---------- rundvisning og tips ---------- */
@@ -3695,6 +3696,17 @@ function mergeShared(R){
   c.known = S.entries.filter(e => !isPrivateEntry(e)).map(e => e.id); c.seenAt = c.cfgAt || 0;
   return {changed: false};
 }
+/* fingeraftryk af det delte indhold – så sendes der kun noget, når det er ændret.
+   Budgettets opsætning tæller via sit tidsstempel (cfgAt), som altid skifter ved en ægte ændring. */
+function hashStr(t){ let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); }
+function syncCanon(o){ const ents = (o.entries || []).slice().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0); return hashStr(JSON.stringify([o.cfgAt || 0, ents, Object.keys(o.gone || {}).sort(), o.names || null, o.named || null])); }
+function syncLocalOnly(){ // den anden telefon har ikke ændret noget: registrér bare egne sletninger
+  const c = S.sync, now = Date.now(), gone = {...(c.gone || {})};
+  (c.known || []).forEach(id => { if (!S.entries.some(e => e.id === id) && !gone[id]) gone[id] = now; });
+  Object.keys(gone).forEach(id => { if (now - gone[id] > 120 * DAY) delete gone[id]; });
+  c.gone = gone; c.known = S.entries.filter(e => !isPrivateEntry(e)).map(e => e.id);
+  return {changed: false};
+}
 let syncTimer = null, syncBusy = false, syncAgain = false;
 function scheduleSync(ms = 1500){ clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(), ms); }
 async function syncNow(){
@@ -3703,16 +3715,23 @@ async function syncNow(){
   syncBusy = true;
   try {
     const k = await deriveKeys(c.code);
-    const r = await fetch('api/backup/' + k.id, {cache: 'no-store'});
-    let R = null;
-    if (r.ok) R = await decryptBlob(k.key, await r.text());
+    const r = await fetch('api/backup/' + k.id, {cache: 'no-store', headers: c.ver ? {'x-have': String(c.ver)} : {}});
+    let R = null, same = false;
+    if (r.ok && r.headers.get('x-same') === '1') same = true; // intet nyt fra den anden telefon
+    else if (r.ok) R = await decryptBlob(k.key, await r.text());
     else if (r.status === 404 && c.last){ c.err = 'Husstandskoden er skiftet eller slettet. Bed om en ny invitation – eller stop delingen.'; c.dead = true; try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} return false; }
     else if (r.status !== 404) throw new Error(r.status === 405 ? 'Deling virker kun i den rigtige app på mit-budget.pages.dev – ikke her.' : 'Kunne ikke hente (' + r.status + ').');
     if (R && R.v !== 2) throw new Error('Koden hører til en backup, ikke en husstand.');
-    const res = mergeShared(R);
-    const body = await encryptObj(k.key, {v: 2, cfgAt: c.cfgAt || Date.now(), cfg: sharedCfg(), entries: S.entries.filter(e => !isPrivateEntry(e)), gone: c.gone || {}, by: c.me, names: {a1: personName('a1'), a2: personName('a2')}, named: {a1: !!firstName(S.name), a2: !!S.household.partnerName}});
-    const w = await fetch('api/backup/' + k.id, {method: 'PUT', headers: {'content-type': 'application/json', 'x-write-token': k.token, ...demoHdr()}, body});
-    if (!w.ok) throw new Error(w.status === 405 ? 'Deling virker kun i den rigtige app på mit-budget.pages.dev – ikke her.' : 'Kunne ikke gemme (' + w.status + ').');
+    const res = same ? syncLocalOnly() : mergeShared(R);
+    const payload = {v: 2, cfgAt: c.cfgAt || Date.now(), cfg: sharedCfg(), entries: S.entries.filter(e => !isPrivateEntry(e)), gone: c.gone || {}, by: c.me, names: {a1: personName('a1'), a2: personName('a2')}, named: {a1: !!firstName(S.name), a2: !!S.household.partnerName}};
+    const ph = syncCanon(payload), rh = same ? c.rHash : (R ? syncCanon(R) : null);
+    const renew = DEMO && Date.now() - (c.lastPut || 0) > 20 * 3600e3; // demo-husstande holdes i live, mens de bruges
+    if (ph !== rh || renew){
+      const w = await fetch('api/backup/' + k.id, {method: 'PUT', headers: {'content-type': 'application/json', 'x-write-token': k.token, ...demoHdr()}, body: await encryptObj(k.key, payload)});
+      if (!w.ok) throw new Error(w.status === 405 ? 'Deling virker kun i den rigtige app på mit-budget.pages.dev – ikke her.' : 'Kunne ikke gemme (' + w.status + ').');
+      let t = null; try { t = (await w.json()).t || null; } catch (e) {}
+      c.ver = t; c.rHash = ph; c.lastPut = Date.now();
+    } else { c.rHash = rh; if (!same) c.ver = r.headers.get('x-ver') || null; }
     c.last = Date.now(); c.err = null; c.seenAt = c.cfgAt;
     try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {}
     if (res.changed){ syncPersons(); applyEnvNames(); if (UI.screen === 'main' && !$('#sheet').classList.contains('show')) render(); }
@@ -3766,10 +3785,12 @@ function syncJoin(p){
 function openJoin(code = ''){
   openSheet(`<h3>👥 Brug jeres fælles budget</h3>
     <p class="small muted">Skriv koden, som din partner har sendt. Den står i appen under Mere → Del med husstanden.</p>
+    ${code && inIosBrowser() ? `<div class="card amber small" style="margin:8px 0">📱 <b>Brug appen på hjemmeskærmen</b><br>På iPhone gemmer Safari og appen hver for sig. Læg appen på hjemmeskærmen (Del → Føj til hjemmeskærm), åbn den derfra og tryk <b>"Jeg har en kode fra min partner"</b>. Koden er <b>${esc(code)}</b> <button class="btn link small" style="padding:0" data-act="copy-join" data-c="${esc(code)}">Kopiér</button></div>` : ''}
     <input id="hhCode" value="${esc(code)}" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.08em;font-size:20px;text-align:center">
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" id="hhGo" data-act="hh-fetch">Hent budgettet</button></div>`);
   if (!code) setTimeout(() => { const i = $('#hhCode'); if (i) i.focus(); }, 50);
 }
+const inIosBrowser = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone && !(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
 const inviteLink = () => location.origin + location.pathname + '#join-' + normCode(S.sync.code) + (DEMO ? '-demo' : '');
 async function shareInvite(){
   const t = `Hej! Jeg har lavet vores budget i Mit budget. Åbn linket, så har du det også på din telefon:\n${inviteLink()}\n\n(Koden er ${S.sync.code}, hvis linket ikke virker.)`;
