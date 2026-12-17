@@ -1514,12 +1514,13 @@ function reviewData(){
     return {it, r, year, ytd, st, months}; });
   const forecast = posts.reduce((x, o) => x + o.end, 0), over = posts.filter(o => o.st === 'over'), risk = posts.filter(o => o.st === 'risk');
   const resOver = res.filter(o => o.st === 'over'), quiet = !early && !S.entries.some(e => e.type === 'expense' && now - e.ts < 4 * DAY);
-  let verdict;
-  if (early) verdict = over.length ? ['⚠️', 'Hold øje', `${over.map(o => o.name).join(' og ')} er allerede brugt op. Resten af måneden er der god tid til at rette op.`] : ['🌱', 'God start på måneden', 'Det er for tidligt at sige noget sikkert – men intet er skredet endnu.'];
+  let verdict; const any = S.entries.some(e => e.p === pk && e.type === 'expense');
+  if (!any) verdict = ['✍️', 'Skriv dine køb ind', 'Appen kan først vurdere budgettet, når du registrerer, hvad du bruger. Brug knapperne på forsiden – det tager 5 sekunder.'];
+  else if (early) verdict = over.length ? ['⚠️', 'Hold øje', `${over.map(o => o.name).join(' og ')} er allerede brugt op. Resten af måneden er der god tid til at rette op.`] : ['🌱', 'God start på måneden', 'Det er for tidligt at sige noget sikkert – men intet er skredet endnu.'];
   else if (forecast >= 0 && !over.length && !risk.length && !resOver.length) verdict = ['✅', 'Budgettet holder', `Fortsætter du sådan, har du ca. ${kr(Math.max(0, forecast))} tilbage på lønningsdagen.`];
   else if (forecast >= -500) verdict = ['⚠️', 'Det bliver lidt stramt', forecast >= 0 ? `Der er stadig ca. ${kr(forecast)} i luft samlet set – men ${[...over, ...risk].length === 1 ? 'én post skrider' : 'et par poster skrider'}.` : `Fortsætter det, mangler du ca. ${kr(-forecast)} på lønningsdagen. Det kan nås at rette.`];
   else verdict = ['❗', 'Budgettet holder ikke lige nu', `Fortsætter det, mangler du ca. ${kr(-forecast)} på lønningsdagen. Herunder kan du se, hvor det er – og hvor der er luft.`];
-  return {p, pk, frac, day, early, posts, res, forecast, over, risk, resOver, verdict, quiet};
+  return {p, pk, frac, day, early, posts, res, forecast, over, risk, resOver, verdict, quiet: quiet && any};
 }
 function adviceList(D = reviewData()){
   if (D.early || (S.snooze || {})['adv:' + D.pk]) return [];
@@ -1546,8 +1547,11 @@ function moveMoney(fromIds, toId, amt){
   const f = fs[0], now = Date.now(), pk = curPeriod().key, tn = itemFull(t);
   const grp = fs.length > 1 ? (postsFor(pk, true).find(r => r.items && r.items.length === fs.length && fs.every(x => r.items.includes(x.id))) || {}).name : null, fn = grp || itemFull(f);
   // tag pengene fra de poster i gruppen, der har mest tilbage, så ingen af dem går i minus
-  let rest = amt; fs.map(it => ({it, left: Math.max(0, postLeft(it).left)})).sort((a, b) => b.left - a.left).forEach((x, i, arr) => {
-    const take = i === arr.length - 1 ? rest : Math.min(rest, x.left); if (take <= 0) return; rest -= take;
+  const pool = fs.map(it => ({it, left: Math.max(0, postLeft(it).left)})).sort((a, b) => b.left - a.left), avail = pool.reduce((x, o) => x + o.left, 0);
+  if (avail < amt) amt = Math.floor(avail / 50) * 50; // flyt aldrig mere, end der er
+  if (amt <= 0){ toast('Der er ikke luft nok til at flytte penge lige nu.'); return; }
+  let rest = amt; pool.forEach(x => {
+    const take = Math.min(rest, x.left); if (take <= 0) return; rest -= take;
     S.entries.push({id: uid(), ts: now, p: pk, type: 'topup', item: x.it.id, acc: accOf(x.it), amount: -take, mv: tn, note: ''}); });
   S.entries.push({id: uid(), ts: now + 1, p: pk, type: 'topup', item: t.id, acc: accOf(t), amount: amt, mv: fn, note: ''});
   save(); rerenderKeep();
@@ -1567,7 +1571,7 @@ function vReview(){
   return `<div class="wrap">
   <button class="btn link small" style="padding:0" data-act="tab" data-tab="mere">‹ Mere</button>
   <h1>Holder budgettet?</h1>
-  <div class="card ${ic === '✅' || ic === '🌱' ? 'soft' : ic === '⚠️' ? 'amber' : 'warm'}"><div style="font-size:20px;font-weight:700;line-height:1.3">${ic} ${head}</div><p style="margin:6px 0 0">${line}</p>
+  <div class="card ${ic === '✅' || ic === '🌱' || ic === '✍️' ? 'soft' : ic === '⚠️' ? 'amber' : 'warm'}"><div style="font-size:20px;font-weight:700;line-height:1.3">${ic} ${head}</div><p style="margin:6px 0 0">${line}</p>
     <p class="tiny muted" style="margin:8px 0 0">Dag ${D.day} af ${Math.round((D.p.end - D.p.start) / DAY)} · ${daysLeft(D.p)} dage til løn${D.quiet ? ' · ingen køb registreret de sidste dage – har du husket at skrive dem ind?' : ''}</p></div>
   ${adv.map(adviceCard).join('')}
   <h2>Denne måned</h2>
