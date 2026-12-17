@@ -1105,6 +1105,8 @@ const ownPay = () => twoAdults() && S.payMode === 'own';
 const unsettled = e => ownPay() && e.type === 'expense' && !!e.by && e.ts >= (S.payModeSince || 0) && !e.settled && !isPrivateEntry(e) && !String(entryBank(e)).startsWith('own:');
 function owedBy(p = myPerson()){ const by = {}; S.entries.filter(e => unsettled(e) && e.by === p).forEach(e => { const k = entryBank(e); (by[k] = by[k] || {k, name: envName(k), sum: 0, n: 0, list: []}).sum += e.amount; by[k].n++; by[k].list.push(e); }); return Object.values(by).sort((a, b) => b.sum - a.sum); }
 const owedTotal = (p) => Math.round(owedBy(p).reduce((x, o) => x + o.sum, 0));
+const partnerP = () => myPerson() === 'a1' ? 'a2' : 'a1';
+const partnerOwed = () => twoAdults() ? owedTotal(partnerP()) : 0; // det, partneren har lagt ud for det fælles
 const salaryOnForbrug = () => !twoAdults() && S.salaryOnForbrug !== false;
 const srcName = () => salaryOnForbrug() ? envName('forbrug') : 'Lønkonto';
 const bankHasCard = k => k === 'forbrug' || String(k).startsWith('own:') || hasOwnCard(k) || (String(k).startsWith('cu:') && (customByKey(k) || {}).type === 'spend');
@@ -2092,16 +2094,21 @@ function saveResSet(id){
   it.saveSince = Date.now(); it.saveStart = Math.round(v - monthly(it));
   save(); openReserves(); rerenderKeep(); toast(`${esc(it.name)}: ${kr(v)} klar.`);
 }
-function openOwed(){
-  const o = owedBy(), t = owedTotal();
-  openSheet(`<div class="sh"><span class="ic">💸</span><div><b>Til afregning</b><div class="small muted">${kr(t)} har du lagt ud med dit eget kort</div></div></div>
-    <p class="small" style="margin:10px 0 6px">Overfør i netbanken fra kuverterne til din lønkonto:</p>
-    <div class="card" style="padding:2px 14px">${o.map((x, i) => `<details class="owed" style="border-top:${i ? '1px solid var(--line)' : '0'}"${o.length === 1 ? ' open' : ''}>
+function owedList(o, open = true){
+  return `<div class="card" style="padding:2px 14px">${o.map((x, i) => `<details class="owed" style="border-top:${i ? '1px solid var(--line)' : '0'}"${open && o.length === 1 ? ' open' : ''}>
       <summary class="between small" style="padding:10px 0;cursor:pointer;list-style:none"><span>Fra <b>${esc(x.name)}</b> <span class="tiny muted">· ${x.n} køb ›</span></span><b>${kr(Math.round(x.sum))}</b></summary>
-      <div style="padding:0 0 8px">${x.list.sort((a, b) => b.ts - a.ts).map(e => { const l = entryLabel(e); return `<div class="li" style="padding:7px 0" data-act="entry-edit" data-id="${e.id}"><div class="ic" style="font-size:17px">${l.ic}</div><div class="grow small" style="min-width:0">${esc(l.t)}<div class="tiny muted">${fmtDate(new Date(e.ts))}${e.note ? ' · ' + esc(e.note) : ''}</div></div><div class="small" style="white-space:nowrap">${kr(e.amount)}</div></div>`; }).join('')}</div></details>`).join('') || '<p class="small muted">Intet at afregne.</p>'}</div>
-    ${o.length ? '<p class="tiny muted" style="margin:6px 0 0">Tryk på et køb for at rette eller slette det.</p>' : ''}
-    <p class="tiny muted">Indtil du har overført, regner appen pengene som stående på kuverten – så afstemningen med banken passer stadig.</p>
-    <div class="btns"><button class="btn ghost" data-act="sheet-close">Senere</button>${t ? '<button class="btn" data-act="owed-done">Jeg har overført</button>' : ''}</div>`);
+      <div style="padding:0 0 8px">${x.list.sort((a, b) => b.ts - a.ts).map(e => { const l = entryLabel(e); return `<div class="li" style="padding:7px 0" data-act="entry-edit" data-id="${e.id}"><div class="ic" style="font-size:17px">${l.ic}</div><div class="grow small" style="min-width:0">${esc(l.t)}<div class="tiny muted">${fmtDate(new Date(e.ts))}${e.note ? ' · ' + esc(e.note) : ''}</div></div><div class="small" style="white-space:nowrap">${kr(e.amount)}</div></div>`; }).join('')}</div></details>`).join('')}</div>`;
+}
+function openOwed(){
+  const o = owedBy(), t = owedTotal(), pp = partnerP(), po = twoAdults() ? owedBy(pp) : [], pt = partnerOwed(), pn = esc(personName(pp));
+  openSheet(`<div class="sh"><span class="ic">💸</span><div><b>Til afregning</b><div class="small muted">${t ? `${kr(t)} har du lagt ud med dit eget kort` : pt ? `${pn} har ${kr(pt)} til gode` : 'Intet at afregne'}</div></div></div>
+    ${t ? `<p class="small" style="margin:10px 0 6px">Overfør i netbanken fra kuverterne til din lønkonto:</p>${owedList(o, !pt)}
+    <div class="btns" style="margin-top:8px"><button class="btn" data-act="owed-done">Jeg har overført</button></div>` : ''}
+    ${pt ? `<h3 style="margin:16px 0 6px">${pn} har lagt ud: ${kr(pt)}</h3>
+    <p class="small muted" style="margin:0 0 6px">Har du overført til ${pn} fra kuverterne, kan du afregne det her. ${pn} får besked.</p>${owedList(po, !t)}
+    <div class="btns" style="margin-top:8px"><button class="btn soft" data-act="owed-partner-done">Jeg har overført til ${pn}</button></div>` : ''}
+    ${t || pt ? '<p class="tiny muted" style="margin:8px 0 0">Tryk på et køb for at rette eller slette det. Indtil der er overført, regner appen pengene som stående på kuverten – så afstemningen med banken passer stadig.</p>' : ''}
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Luk</button></div>`);
 }
 function vHome(){
   const d = dailyInfo();
@@ -2170,7 +2177,7 @@ function vHome(){
   ${Date.now() - (S.created || 0) < 7 * DAY ? `<p class="tiny muted" style="margin:6px 2px 0">Beløbet er det, der er tilbage. Den lille streg viser, hvor langt du er i måneden – er bjælken kortere, ligger du godt.` : `<p class="tiny muted" style="margin:6px 2px 0">`} <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="overblik">Alle konti ›</button></p>
   <h2 style="margin-top:14px">Hvad har du brugt?</h2>
   <div class="qgrid">${tiles.join('')}</div>
-  ${ownPay() && owedTotal() > 0 ? `<button class="card soft between" style="width:100%;margin-top:12px;cursor:pointer;border:0;font:inherit;color:inherit;text-align:left" data-act="owed-open"><span>💸 <b>Til afregning</b><span class="tiny muted" style="display:block">Lagt ud med dit eget kort</span></span><b>${kr(owedTotal())} ›</b></button>` : ''}
+  ${ownPay() && (owedTotal() > 0 || partnerOwed() > 0) ? `<button class="card soft between" style="width:100%;margin-top:12px;cursor:pointer;border:0;font:inherit;color:inherit;text-align:left" data-act="owed-open"><span>💸 <b>Til afregning</b><span class="tiny muted" style="display:block">${owedTotal() > 0 ? 'Lagt ud med dit eget kort' : ''}${owedTotal() > 0 && partnerOwed() > 0 ? ' · ' : ''}${partnerOwed() > 0 ? `${esc(personName(partnerP()))} har ${kr(partnerOwed())} til gode` : ''}</span></span><b>${kr(owedTotal() || partnerOwed())} ›</b></button>` : ''}
   ${slot.html ? `<div style="margin-top:14px">${slot.html}</div>` : ''}
 `;
 }
@@ -3478,6 +3485,7 @@ const ACT = {
   'pv-del': el => { const id = el.dataset.id; askConfirm('Slet den private konto i appen? Husk at flytte pengene i banken.', 'Slet', () => { S.privAcc = (S.privAcc || []).filter(x => x.id !== id); save(); rerenderKeep(); toast('Slettet.'); }); },
   'pay-mode': el => { const v = el.dataset.v; if ((S.payMode || 'shared') === v) return; S.payMode = v; if (v === 'own') S.payModeSince = Date.now(); save(); if (document.querySelector('.sheet.open [data-act=split-done]')) openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`); else rerenderKeep(); },
   'owed-open': openOwed,
+  'owed-partner-done': () => { const pp = partnerP(), me = myPerson(), now = Date.now(); let n = 0, sum = 0; S.entries.forEach(e => { if (unsettled(e) && e.by === pp){ e.settled = now; e.settledBy = me; e.mt = now; n++; sum += e.amount; } }); save(); closeSheet(); rerenderKeep(); toast(`${kr(sum)} afregnet til ${esc(personName(pp))}.`); },
   'owed-done': () => { const me = myPerson(), now = Date.now(); let n = 0; S.entries.forEach(e => { if (unsettled(e) && e.by === me){ e.settled = now; e.mt = now; n++; } }); save(); closeSheet(); rerenderKeep(); toast(n ? 'Afregnet. Godt klaret.' : 'Der var intet at afregne.'); },
   'split-mode': el => { const pre = sharePlan(); S.split = {...(S.split || {}), mode: el.dataset.v}; if (el.dataset.v === 'fixed' && !((S.split.a1 || 0) > 0) && pre) S.split.a1 = Math.round(pre.t1 / 100) * 100; save(); if (document.querySelector('#sheetBody [data-act=split-done]') && $('#sheet').classList.contains('show')) openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`); else rerenderKeep(); },
   'plan-set': el => { $('#planAmt').value = el.dataset.v; },
@@ -3519,8 +3527,8 @@ const ACT = {
   'dream-edit': () => { UI.edit = true; UI.screen = 'wizard'; S.step = steps().indexOf('droemme'); render(); },
   'entry-edit': el => { const rc = el.closest('details.repcat'); UI.repOpen = rc ? rc.dataset.cat : UI.repOpen; UI.fromOwed = !!el.closest('details.owed') && !rc; openEntryEdit(el.dataset.id); },
   'entry-save': el => { const e = S.entries.find(x => x.id === el.dataset.id); const a = parseAmount($('#eeAmt').value); if (!(a > 0)) return; e.amount = a; e.mt = Date.now(); e.note = $('#eeNote').value.trim();
-    const dv = $('#eeDate') && $('#eeDate').value; if (dv && dv !== iso(new Date(e.ts))){ const d = fromIso(dv); d.setHours(12); e.ts = d.getTime(); e.p = periodFor(d).key; } save(); closeSheet(); rerenderKeep(); toast('Rettet.'); if (UI.fromOwed){ UI.fromOwed = false; if (owedTotal()) openOwed(); } },
-  'entry-del': el => { removeEntry(el.dataset.id); closeSheet(); toast('Slettet.'); if (UI.fromOwed){ UI.fromOwed = false; rerenderKeep(); if (owedTotal()) openOwed(); } },
+    const dv = $('#eeDate') && $('#eeDate').value; if (dv && dv !== iso(new Date(e.ts))){ const d = fromIso(dv); d.setHours(12); e.ts = d.getTime(); e.p = periodFor(d).key; } save(); closeSheet(); rerenderKeep(); toast('Rettet.'); if (UI.fromOwed){ UI.fromOwed = false; if (owedTotal() || partnerOwed()) openOwed(); } },
+  'entry-del': el => { removeEntry(el.dataset.id); closeSheet(); toast('Slettet.'); if (UI.fromOwed){ UI.fromOwed = false; rerenderKeep(); if (owedTotal() || partnerOwed()) openOwed(); } },
   'close-period': el => closePeriod(el.dataset.old, el.dataset.cur),
   adjust: el => { const it = itemById(el.dataset.id); it.amount = Number(el.dataset.v); it.freq = 'm'; it.touched = true; save(); rerenderKeep(); toast(`${esc(it.name)} er nu ${kr(it.amount)} om måneden.`); },
   'confirm-ok': () => { const fn = UI.confirmFn; UI.confirmFn = null; closeSheet(); if (fn) fn(); },
@@ -3691,7 +3699,7 @@ function levelUpSheet(from, to){
     <p class="tiny muted">Du kan slå hver enkelt fra igen under Funktioner.</p><button class="btn mt" data-act="sheet-close">Godt</button>`);
 }
 /* ---------- del med husstanden (synkronisering) ---------- */
-const SYNC_LOCAL = ['bankSeen', 'tour', 'tips', 'privAcc', 'sync', 'backup', 'features', 'news', 'snooze', 'tagUse', 'tagHintDay', 'checklist', 'bankAck', 'entries', 'step', 'quick', 'setupDone', 'reconAsked', 'reconOk'];
+const SYNC_LOCAL = ['settleSeen', 'bankSeen', 'tour', 'tips', 'privAcc', 'sync', 'backup', 'features', 'news', 'snooze', 'tagUse', 'tagHintDay', 'checklist', 'bankAck', 'entries', 'step', 'quick', 'setupDone', 'reconAsked', 'reconOk'];
 const isPrivateEntry = e => { const it = itemById(e.item); return twoAdults() && !!it && it.kind === 'var' && (it.person === 'a1' || it.person === 'a2'); };
 const myPerson = () => (S.sync && S.sync.me) || 'a1';
 const othersPriv = it => !!it && twoAdults() && (it.person === 'a1' || it.person === 'a2') && it.person !== myPerson(); // den andens lommepenge
@@ -3741,6 +3749,12 @@ function syncLocalOnly(){ // den anden telefon har ikke ændret noget: registré
   c.gone = gone; c.known = S.entries.filter(e => !isPrivateEntry(e)).map(e => e.id);
   return {changed: false};
 }
+function settleNotice(){ // partneren har afregnet mine udlæg
+  const me = myPerson(), seen = S.settleSeen || [], fresh = S.entries.filter(e => e.by === me && e.settled && e.settledBy && e.settledBy !== me && !seen.includes(e.id));
+  if (!fresh.length) return;
+  S.settleSeen = [...seen, ...fresh.map(e => e.id)].slice(-500); save(true);
+  toast(`${esc(personName(fresh[0].settledBy))} har afregnet ${kr(fresh.reduce((x, e) => x + e.amount, 0))} til dig.`);
+}
 let syncTimer = null, syncBusy = false, syncAgain = false;
 function scheduleSync(ms = 1500){ clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(), ms); }
 async function syncNow(){
@@ -3769,6 +3783,7 @@ async function syncNow(){
     c.last = Date.now(); c.err = null; c.seenAt = c.cfgAt;
     try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {}
     if (res.changed){ syncPersons(); applyEnvNames(); if (UI.screen === 'main' && !$('#sheet').classList.contains('show')) render(); }
+    settleNotice();
     if (res.clash) toast(`Budgettet blev også ændret på ${esc(gen(personName(res.by || 'a2')))} telefon. Den nyeste ændring er gemt.`);
     return true;
   } catch (e) {
