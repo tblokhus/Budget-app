@@ -355,7 +355,7 @@ const TEMPLATE = [
   T('andet','loensikring','Lønsikring',1500,'q','regninger','fixed',false,'Supplerer dagpengene, hvis du mister jobbet. Betales typisk kvartalsvis.', {mStart:1}),
   T('andet','sygeforsikring','Sygeforsikring (f.eks. "danmark")',120,'m','regninger','fixed',false,'Giver tilskud til tandlæge, fysioterapi, briller m.m.'),
   T('andet','afbetaling','Afbetaling (telefon, møbler o.l.)',0,'m','regninger','fixed',false,'Køb på afbetaling og "køb nu – betal senere" skal med her, ellers forsvinder pengene uden at man opdager det.'),
-  T('andet','sulan','Tilbagebetaling af SU-lån',0,'m','regninger','fixed',false,'Tilbagebetalingen starter typisk et stykke tid efter endt uddannelse. Du får besked fra Udbetaling Danmark.'),
+  T('andet','sulan','Afdrag på lån (SU, kassekredit, forbrugslån o.l.)',0,'m','regninger','fixed',false,'Det, du betaler af på lån hver måned – f.eks. SU-lån, kassekredit, forbrugslån eller lån hos familie. Har du flere lån, kan du lægge dem sammen her eller tilføje dem som egne poster.'),
   T('hverdag','mad','Dagligvarer',2400,'m','hverdag','var',true,'Mad og drikke fra supermarkedet. Et realistisk beløb er bedre end et flot beløb.', {ic:'🛒'}),
   T('hverdag','husholdning','Rengøring og toiletartikler',200,'m','hverdag','var',true,'', {ic:'🧴'}),
   T('hverdag','toej','Lommepenge',600,'m','hverdag','var',true,'Dine egne penge til alt det personlige: tøj, sko, hobby, bøger og de ting, der ikke hører til andre poster.', {ic:'👛', person:'a1'}),
@@ -499,7 +499,7 @@ function migrate(d){
   if (!s.snooze) s.snooze = {};
   if (s.salaryOnForbrug === undefined) s.salaryOnForbrug = !(d.bankAck && d.bankAck.forbrug !== undefined);
   if (!s.bankAck){ s.bankAck = {}; }
-  const RENAME = {'Hudpleje og makeup': 'Hudpleje og plejeprodukter', 'Negle': 'Negle og skønhed', 'Briller eller linser': 'Briller og linser (køb selv)'};
+  const RENAME = {'Hudpleje og makeup': 'Hudpleje og plejeprodukter', 'Negle': 'Negle og skønhed', 'Briller eller linser': 'Briller og linser (køb selv)', 'Tilbagebetaling af SU-lån': 'Afdrag på lån'};
   s.items.forEach(i => { if (RENAME[i.name]){ const t = TEMPLATE.find(x => x.id === i.id); if (t){ i.name = t.name; i.ic = t.ic; i.info = t.info; } } });
   s.items.forEach(i => {
     if (i.person && i.name === 'Tøj og sko'){ if (i.person === 'a1' || i.person === 'a2'){ i.name = 'Lommepenge'; i.ic = '👛'; } else i.name = 'Forbrug'; }
