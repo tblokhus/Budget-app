@@ -1506,16 +1506,32 @@ function reviewData(){
     const exp = r.budget * frac, few = !early && day >= 10 && r.key === 'dagligvarer' && exp >= 300 && r.spent < exp * 0.3;
     // prognose: en post, der allerede er over, regnes med det brugte; ellers fremskrives tempoet, men højst 1,5 gange det planlagte (ét stort køb må ikke give alarm)
     const proj = few ? Math.max(r.spent, r.budget) : r.spent >= r.budget || early ? r.spent : Math.min(r.spent / frac, r.spent + r.budget * (1 - frac) * 1.5);
-    const end = Math.round(r.budget - proj), left = Math.round(r.budget - r.spent);
-    const st = r.spent > r.budget + 1 ? 'over' : !early && end < -50 ? 'risk' : few ? 'few' : 'ok';
+    let end = Math.round(r.budget - proj); const left = Math.round(r.budget - r.spent);
+    const it0 = r.items.map(itemById).find(Boolean), kid = !!(it0 && it0.person && it0.person !== 'a1' && it0.person !== 'a2');
+    let k3 = null;
+    if (kid){ // børn: tøj o.l. kommer i ryk – kig på de sidste 3 måneder i stedet for én
+      const keys = [pk]; let q = p; for (let i = 0; i < 2; i++){ q = periodFor(new Date(q.start.getTime() - DAY)); keys.push(q.key); }
+      const sp3 = S.entries.filter(e => e.type === 'expense' && r.items.includes(e.item) && keys.includes(e.p)).reduce((x, e) => x + e.amount, 0);
+      const b3 = r.items.reduce((x, id) => x + monthly(itemById(id)) * 3, 0);
+      const overStreak = keys.every(k => { const sp = S.entries.filter(e => e.type === 'expense' && r.items.includes(e.item) && e.p === k).reduce((x, e) => x + e.amount, 0); return sp > r.items.reduce((x, id) => x + monthly(itemById(id)), 0) + 1; });
+      const cats = {}; S.entries.filter(e => e.type === 'expense' && r.items.includes(e.item) && e.p === pk).forEach(e => { const n = entryLabel(e).t.replace(/ – .*$/, ''); cats[n] = (cats[n] || 0) + e.amount; });
+      const top = Object.entries(cats).sort((a, b) => b[1] - a[1])[0];
+      k3 = {sp3: Math.round(sp3), b3: Math.round(b3), ok: !overStreak, streak: overStreak, top, m: Math.round(r.items.reduce((x, id) => x + monthly(itemById(id)), 0))};
+      if (k3.ok) end = Math.max(0, end); // et enkelt overtræk hentes ind – ikke et faresignal
+    }
+    const st = k3 && k3.ok ? (r.spent > r.budget + 1 ? 'kid' : 'ok') : r.spent > r.budget + 1 ? 'over' : !early && end < -50 ? 'risk' : few ? 'few' : 'ok';
     const spare = early || few ? 0 : Math.floor((left - r.budget * (1 - frac) * 1.15) / 50) * 50; // det, der kan undværes uden at resten af måneden bliver stram
-    return {...r, proj, end, left, st, spare, item: r.items.map(itemById).find(it => monthly(it) > 0) || itemById(r.items[0])};
+    return {...r, proj, end, left, st, spare, k3, item: r.items.map(itemById).find(it => monthly(it) > 0) || itemById(r.items[0])};
   });
   const y0 = new Date(new Date().getFullYear(), 0, 1).getTime();
   const res = reserveItems().map(it => { const r = itemReserve(it), year = Math.round(monthly(it) * 12), since = Math.max(y0, it.saveSince || S.resSince || S.created || 0);
     const ytd = Math.round(S.entries.filter(e => e.type === 'expense' && e.item === it.id && e.ts >= since).reduce((x, e) => x + e.amount, 0));
-    const st = r.left >= 0 ? 'ok' : ytd <= year ? 'borrow' : 'over', months = r.left < 0 && monthly(it) > 0 ? Math.ceil(-r.left / monthly(it)) : 0;
-    return {it, r, year, ytd, st, months}; });
+    const st = ytd > year + 1 ? 'over' : 'ok', months = r.left < 0 && monthly(it) > 0 ? Math.ceil(-r.left / monthly(it)) : 0;
+    return {it, r, year, ytd, st, months, bank: itemBank(it), covered: false}; });
+  // seneste afstemning (højst ca. en måned gammel): står der mere i banken end forventet, er det sandsynligvis penge, man havde i forvejen
+  const log = (S.reconLog || [])[0], fresh = log && now - log.ts < 35 * DAY ? log : null, pool = {}, short = [];
+  if (fresh) fresh.rows.forEach(x => { if (x.diff > 0) pool[x.k] = (pool[x.k] || 0) + x.diff; else if (x.diff < -100) short.push(x); });
+  res.filter(o => o.r.left < 0).sort((a, b) => a.r.left - b.r.left).forEach(o => { if ((pool[o.bank] || 0) >= -o.r.left){ pool[o.bank] -= -o.r.left; o.covered = true; } });
   const forecast = posts.reduce((x, o) => x + o.end, 0), over = posts.filter(o => o.st === 'over'), risk = posts.filter(o => o.st === 'risk');
   const resOver = res.filter(o => o.st === 'over'), quiet = !early && !S.entries.some(e => e.type === 'expense' && now - e.ts < 4 * DAY);
   let verdict; const any = S.entries.some(e => e.p === pk && e.type === 'expense');
@@ -1526,14 +1542,15 @@ function reviewData(){
   else if (forecast >= 0) verdict = ['✅', 'Budgettet holder', `Fortsætter du sådan, har du ca. ${kr(forecast)} tilbage på lønningsdagen.${slipTxt}`];
   else if (forecast >= -500) verdict = ['⚠️', 'Det bliver lidt stramt', `Fortsætter det, mangler du ca. ${kr(-forecast)} på lønningsdagen. Det kan sagtens nås at rette.`];
   else verdict = ['⚠️', 'Budgettet skrider lidt denne måned', `Fortsætter det, mangler du ca. ${kr(-forecast)} på lønningsdagen. Herunder kan du se, hvor det er – og hvor der er luft.`];
-  return {p, pk, frac, day, early, posts, res, forecast, over, risk, resOver, verdict, quiet: quiet && any, fewP};
+  if (short.length && any) verdict[2] += ` Ved sidste afstemning stod der ${kr(-short.reduce((x, o) => x + o.diff, 0))} mindre på ${short.map(o => o.n).join(' og ')} end forventet – måske er der køb, der ikke er skrevet ind?`;
+  return {p, pk, frac, day, early, posts, res, forecast, over, risk, resOver, verdict, quiet: quiet && any, fewP, fresh: !!fresh};
 }
 function adviceList(D = reviewData()){
   if (D.early || (S.snooze || {})['adv:' + D.pk]) return [];
   const priv = it => twoAdults() && (it.person === 'a1' || it.person === 'a2'); // hos par flyttes lommepenge aldrig til det fælles
   const kid = it => it.person && it.person !== 'a1' && it.person !== 'a2'; // børnenes poster skal bare vokse
   const donors = D.posts.filter(o => o.st === 'ok' && o.spare >= 100 && !priv(o.item) && !kid(o.item)).sort((a, b) => b.spare - a.spare);
-  const needs = [...D.res.filter(o => o.st === 'over').map(o => ({it: o.it, need: Math.min(-o.r.left, o.ytd - o.year), name: itemFull(o.it), why: `har brugt mere end årets budget`})),
+  const needs = [...D.res.filter(o => o.st === 'over' && !o.covered).map(o => ({it: o.it, need: Math.min(-o.r.left, o.ytd - o.year), name: itemFull(o.it), why: `har brugt mere end årets budget`})),
     ...D.over.filter(o => !priv(o.item)).map(o => ({it: o.item, need: o.spent - o.budget, name: o.name, why: `er ${kr(o.spent - o.budget)} over`})),
     ...D.risk.filter(o => !priv(o.item)).map(o => ({it: o.item, need: -o.end, name: o.name, why: `er på vej ${kr(-o.end)} over`}))]
     .filter(n => n.need >= 50).sort((a, b) => b.need - a.need);
@@ -1568,10 +1585,15 @@ function moveMoney(fromIds, toId, amt){
 function vReview(){
   const D = reviewData(), [ic, head, line] = D.verdict, adv = adviceList(D);
   const pace = o => { const exp = o.budget * D.frac; return `<div class="bar" style="margin:6px 0 2px;position:relative"><i style="width:${Math.min(100, o.spent / Math.max(1, o.budget) * 100)}%;${o.st !== 'ok' ? 'background:var(--warm)' : ''}"></i><span style="position:absolute;left:${Math.min(100, D.frac * 100)}%;top:-3px;bottom:-3px;width:2px;background:var(--ink,#333);opacity:.45"></span></div>`; };
-  const postLine = o => `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="between small"><span>${o.ic || '•'} <b>${esc(o.name)}</b></span><span>${o.st === 'over' ? `<b style="color:var(--warm)">${kr(o.spent - o.budget)} over</b>` : `${kr(o.left)} tilbage`}</span></div>${pace(o)}
-    <div class="tiny muted">${kr(o.spent)} af ${kr(o.budget)}${o.st === 'few' ? ' · få køb registreret – har du fået det hele med?' : D.early ? '' : o.st === 'risk' ? ` · i dette tempo ca. ${kr(-o.end)} over på lønningsdagen` : o.st === 'ok' && o.end > o.budget * 0.15 ? ' · god luft' : o.st === 'ok' ? ' · på sporet' : ''}</div></div>`;
-  const bad = [...D.over, ...D.risk], good = D.posts.filter(o => o.st === 'ok' || o.st === 'few');
-  const resLine = o => `<div class="li" style="padding:9px 0" data-act="res-item" data-id="${o.it.id}"><div class="ic" style="font-size:18px">${o.it.ic || '🗓️'}</div><div class="grow small" style="min-width:0">${esc(itemFull(o.it))}<div class="tiny muted">${kr(o.year)} om året · brugt i år ${kr(o.ytd)}${o.st === 'borrow' ? ` · indhentes af sig selv på ca. ${o.months} ${o.months === 1 ? 'måned' : 'måneder'}${o.it.id === 'gaver' && new Date().getMonth() === 11 ? ' – helt normalt i december' : ''}` : ''}</div></div><div class="small" style="white-space:nowrap;text-align:right">${o.st === 'ok' ? `🟢 ${kr(o.r.left)} klar` : o.st === 'borrow' ? `🟡 lånt ${kr(-o.r.left)}` : `🔴 over året`}</div></div>`;
+  const kidNote = o => o.k3 ? `<div class="tiny muted">${o.st === 'kid' ? `Over denne måned${o.k3.top ? ` – mest ${esc(o.k3.top[0].toLowerCase())} (${kr(o.k3.top[1])})` : ''}. Det svinger naturligt – med ${kr(o.k3.m)} hver måned hentes det ind igen. ` : ''}Seneste 3 måneder: ${kr(o.k3.sp3)} brugt af ${kr(o.k3.b3)}${o.k3.streak ? ' Har været over 3 måneder i træk – måske skal beløbet op.' : ''}</div>` : '';
+  const postLine = o => `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="between small"><span>${o.ic || '•'} <b>${esc(o.name)}</b></span><span>${o.st === 'kid' ? `${kr(o.spent - o.budget)} over denne måned` : o.st === 'over' ? `<b style="color:var(--warm)">${kr(o.spent - o.budget)} over</b>` : `${kr(o.left)} tilbage`}</span></div>${pace(o)}
+    <div class="tiny muted">${kr(o.spent)} af ${kr(o.budget)}${o.st === 'few' ? ' · få køb registreret – har du fået det hele med?' : D.early ? '' : o.st === 'risk' ? ` · i dette tempo ca. ${kr(-o.end)} over på lønningsdagen` : o.st === 'ok' && o.end > o.budget * 0.15 ? ' · god luft' : o.st === 'ok' ? ' · på sporet' : ''}</div>${kidNote(o)}</div>`;
+  const bad = [...D.over, ...D.risk, ...D.posts.filter(o => o.st === 'kid')], good = D.posts.filter(o => o.st === 'ok' || o.st === 'few');
+  const resLine = o => { const pct = o.year > 0 ? Math.min(100, Math.round(o.ytd / o.year * 100)) : 0;
+    const extra = o.r.left >= 0 ? '' : o.covered ? `Dækket af det ekstra, der stod på ${esc(envName(o.bank))} ved sidste afstemning.` : `Der er sparet ${kr(Math.max(0, o.r.budget))} op indtil nu – resten kommer hen over året.`;
+    return `<div style="padding:10px 0;border-top:1px solid var(--line);cursor:pointer" data-act="res-item" data-id="${o.it.id}"><div class="between small"><span>${o.it.ic || '🗓️'} <b>${esc(itemFull(o.it))}</b></span><span>${o.st === 'over' ? `<b style="color:var(--warm)">${kr(o.ytd - o.year)} over året</b>` : `${kr(o.year - o.ytd)} tilbage`}</span></div>
+      <div class="bar" style="margin:6px 0 2px"><i style="width:${Math.max(2, pct)}%;${o.st === 'over' ? 'background:var(--warm)' : ''}"></i></div>
+      <div class="tiny muted">${kr(o.ytd)} af ${kr(o.year)} brugt i år${extra ? ' · ' + extra : ''}</div></div>`; };
   const resBad = D.res.filter(o => o.st !== 'ok'), resOk = D.res.filter(o => o.st === 'ok');
   const lastRecon = S.lastRecon || 0, reconTxt = !lastRecon ? 'Du har ikke afstemt med banken endnu. En afstemning viser, om de faste regninger passer.' : Date.now() - lastRecon > 35 * DAY ? `Sidst afstemt ${fmtDate(new Date(lastRecon))}. Det er en god idé at afstemme igen.` : `Afstemt ${fmtDate(new Date(lastRecon))}${S.lastReconMissing > 9 ? ` – der manglede ${kr(S.lastReconMissing)}` : ' – det passede'}.`;
   const hist = closedKeys().slice(-3), streak = hist.length >= 3 ? D.posts.filter(o => o.item && hist.filter(k => { const h = (S.history[k] || {}).items || {}, x = h[o.item.id]; return x && x.spent > x.budget + 1; }).length >= 2) : [];
@@ -1585,8 +1607,8 @@ function vReview(){
   <div class="card" style="padding:4px 16px 10px">${bad.map(postLine).join('')}${good.length ? (bad.length ? `<details class="owed"><summary class="small" style="padding:10px 0;border-top:1px solid var(--line);cursor:pointer;list-style:none">🟢 ${good.length} ${good.length === 1 ? 'post er' : 'poster er'} på sporet ›</summary>${good.map(postLine).join('')}</details>` : good.map(postLine).join('')) : ''}
     <p class="tiny muted" style="margin:8px 0 0">Den lodrette streg viser, hvor langt du er i måneden. Er bjælken kortere, ligger du godt.</p></div>
   ${D.res.length ? `<h2>Sat til side</h2><div class="card" style="padding:4px 16px 10px">
-    <p class="tiny muted" style="margin:8px 0 2px">Gaver, tandlæge og lignende vurderes over hele året. Bruger du mere, end der er sparet op endnu, er pengene "lånt" og indhentes af sig selv – det er helt normalt.</p>
-    ${resBad.map(resLine).join('')}${resOk.length ? (resBad.length ? `<details class="owed"><summary class="small" style="padding:9px 0;border-top:1px solid var(--line);cursor:pointer;list-style:none">🟢 ${resOk.length} ${resOk.length === 1 ? 'post er' : 'poster er'} på plads ›</summary>${resOk.map(resLine).join('')}</details>` : resOk.map(resLine).join('')) : ''}</div>` : ''}
+    <p class="tiny muted" style="margin:8px 0 2px">Gaver, tandlæge og lignende har et budget for hele året. Det er naturligt, at de svinger fra måned til måned.${D.fresh ? '' : ' Vurderingen bliver mere præcis, hvis du afstemmer med banken.'}</p>
+    ${resBad.map(resLine).join('')}${resOk.length ? (resBad.length ? `<details class="owed"><summary class="small" style="padding:9px 0;border-top:1px solid var(--line);cursor:pointer;list-style:none">🟢 ${resOk.length} ${resOk.length === 1 ? 'post er' : 'poster er'} inden for årets budget ›</summary>${resOk.map(resLine).join('')}</details>` : resOk.map(resLine).join('')) : ''}</div>` : ''}
   <h2>Faste regninger</h2>
   <div class="card small" style="padding:12px 16px"><p style="margin:0 0 8px">${reconTxt}</p>${feat('recon') || feat('bank') ? '<button class="btn small soft" data-act="tab" data-tab="bank">Gå til Bank ›</button>' : ''}</div>
   ${hist.length >= 3 ? `<h2>Over tid</h2><div class="card small" style="padding:12px 16px">${streak.length ? `<p style="margin:0 0 8px">${streak.map(o => `<b>${esc(o.name)}</b>`).join(', ')} har været over i 2 af de sidste 3 måneder. Beløbet er nok sat for lavt.</p>` : '<p style="margin:0 0 8px">Ingen poster er gået over gang på gang de sidste 3 måneder. Flot! 🎉</p>'}${feat('plan') ? '<button class="btn small soft" data-act="plan-open">Lav næste års budget ›</button>' : ''}</div>` : ''}
