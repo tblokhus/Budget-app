@@ -1962,6 +1962,20 @@ function catRow(n, v, tot, mx){
       ${nl.length ? `<div class="tiny muted" style="margin:2px 0 4px">Efter note</div>${nl.map(x => `<div class="between small" style="padding:2px 0"><span>${esc(x.n)}${x.c > 1 ? ` <span class="tiny muted">(${x.c})</span>` : ''}</span><b>${kr(x.sum)}</b></div>`).join('')}${nl.reduce((a, x) => a + x.sum, 0) < v.sum ? `<div class="between small muted" style="padding:2px 0"><span>Uden note</span><span>${kr(v.sum - nl.reduce((a, x) => a + x.sum, 0))}</span></div>` : ''}<div class="tiny muted" style="margin:8px 0 0">Alle køb</div>` : ''}
       ${ents}</div></details>`;
 }
+/* noter: samlet pr. note, og én linje pr. køb med noten som overskrift */
+function noteGroups(list){
+  const g = {}; list.forEach(e => { const k = (e.note || '').trim(); if (!k) return; const key = k.toLowerCase(); (g[key] = g[key] || {n: k, sum: 0, c: 0}).sum += e.amount; g[key].c++; });
+  return Object.values(g).sort((a, b) => b.sum - a.sum);
+}
+function noteSummary(list){
+  const nl = noteGroups(list); if (!nl.length) return '';
+  const tot = list.reduce((a, e) => a + e.amount, 0), withN = nl.reduce((a, x) => a + x.sum, 0), max = nl[0].sum;
+  return `<h2>Efter note</h2><div class="card">${nl.map(x => `<div style="padding:6px 0"><div class="between small"><span>📝 ${esc(x.n)}${x.c > 1 ? ` <span class="tiny muted">(${x.c} køb)</span>` : ''}</span><b>${kr(x.sum)}</b></div><div class="bar thin"><i style="width:${Math.max(3, x.sum / max * 100)}%"></i></div></div>`).join('')}${withN < tot ? `<div class="between small muted" style="padding:6px 0 0"><span>Uden note</span><span>${kr(tot - withN)}</span></div>` : ''}</div>`;
+}
+function entryLine(e, out = true, pos = false){
+  const l = entryLabel(e), d = fmtDate(new Date(e.ts));
+  return `<div class="li" data-act="entry-edit" data-id="${e.id}"><div class="ic">${l.ic}</div><div class="grow" style="min-width:0">${e.note ? `<div>${esc(e.note)}</div><div class="tiny muted">${esc(l.t)} · ${d}</div>` : `<div>${esc(l.t)}</div><div class="tiny muted">${d}</div>`}</div><div class="amt ${pos ? 'pos' : ''}">${out ? '−' : '+'}${kr(e.amount)}</div></div>`;
+}
 function byLabel(list){
   const by = {};
   list.forEach(e => { const l = entryLabel(e); const k = l.t.replace(/ – .*$/, ''); (by[k] = by[k] || {ic: l.ic, sum: 0, list: []}).sum += e.amount; by[k].list.push(e); });
@@ -1989,9 +2003,9 @@ function vPost(){
   return `${back}
   <h1>${r.ic} ${esc(r.name)}</h1>
   <div class="card">${postRow(r).replace('data-act="post-open"', '')}${r.info ? `<p class="tiny muted" style="margin:6px 0 0">${r.info}</p>` : ''}</div>
-  ${rows.length > 1 ? `<h2>Hvad gik pengene til?</h2><div class="card">${rows.map(([n, v]) => `<div style="padding:6px 0"><div class="between small"><span>${v.ic} ${esc(n)}</span><b>${kr(v.sum)}</b></div><div class="bar thin"><i style="width:${Math.max(3, v.sum / max * 100)}%"></i></div></div>`).join('')}</div>` : ''}
+  ${noteSummary(r.list)}${rows.length > 1 ? `<h2>Hvad gik pengene til?</h2><div class="card">${rows.map(([n, v]) => `<div style="padding:6px 0"><div class="between small"><span>${v.ic} ${esc(n)}</span><b>${kr(v.sum)}</b></div><div class="bar thin"><i style="width:${Math.max(3, v.sum / max * 100)}%"></i></div></div>`).join('')}</div>` : ''}
   <h2>Registreringer</h2>
-  <div class="card">${list.length ? list.map(e => { const l = entryLabel(e); return `<div class="li" data-act="entry-edit" data-id="${e.id}"><div class="ic">${l.ic}</div><div class="grow"><div>${esc(l.t)}</div><div class="tiny muted">${fmtDate(new Date(e.ts))}${e.note ? ' · ' + esc(e.note) : ''}</div></div><div class="amt">−${kr(e.amount)}</div></div>`; }).join('') : '<p class="small muted" style="margin:0">Intet registreret endnu i denne periode.</p>'}</div>`;
+  <div class="card">${list.length ? list.map(e => entryLine(e)).join('') : '<p class="small muted" style="margin:0">Intet registreret endnu i denne periode.</p>'}</div>`;
 }
 
 /* ---------- månedsrapport ---------- */
@@ -2209,7 +2223,10 @@ function openResItem(id, setMode){
     : `<label class="f">Har du betalt? Skriv beløbet</label><input id="amt" class="big" inputmode="decimal" placeholder="0 kr." autocomplete="off" enterkeyhint="done">
     <input id="note" placeholder="Note (valgfri)" style="margin-top:10px" enterkeyhint="done">
     <p style="margin:10px 0 0"><button class="btn link small" style="padding:0" data-act="res-set" data-id="${id}">💚 Sæt penge ind / nulstil</button></p>
-    <div class="btns"><button class="btn ghost" data-act="res-open">Tilbage</button><button class="btn" data-act="spend-save" data-id="${id}">Gem udgift</button></div>`}`);
+    <div class="btns"><button class="btn ghost" data-act="res-open">Tilbage</button><button class="btn" data-act="spend-save" data-id="${id}">Gem udgift</button></div>
+    ${(() => { const y0 = new Date(new Date().getFullYear(), 0, 1).getTime(), bought = S.entries.filter(e => e.type === 'expense' && e.item === id && e.ts >= y0).sort((a, b) => b.ts - a.ts);
+      if (!bought.length) return ''; const nl = noteGroups(bought);
+      return `<h3 style="margin:18px 0 4px">Købt i år · ${kr(bought.reduce((a, e) => a + e.amount, 0))}</h3>${nl.length > 1 ? `<div class="tiny muted" style="margin-bottom:4px">${nl.map(x => `${esc(x.n)} ${krs(x.sum)}`).join(' · ')}</div>` : ''}<div style="max-height:40vh;overflow:auto">${bought.map(e => entryLine(e)).join('')}</div>`; })()}`}`);
   setTimeout(() => { const i = $('#amt'); if (i){ i.focus(); if (setMode) i.select(); } }, 50);
 }
 function saveResSet(id){
@@ -2393,9 +2410,8 @@ function vAccount(){
   return `${backTo()}
   <h1>${a.icon} ${a.name}</h1>
   <div class="card">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`)}</div>
-  ${rows.length ? `<h2>Hvad gik pengene til?</h2><div class="card">${rows.map(([n, v]) => `<div style="padding:6px 0"><div class="between small"><span>${v.ic} ${esc(n)}</span><b>${kr(v.sum)}</b></div><div class="bar thin"><i style="width:${Math.max(3, v.sum / max * 100)}%"></i></div></div>`).join('')}</div><h2>Alle registreringer</h2>` : ''}
-  <div class="card">${list.length ? list.map(e => { const l = entryLabel(e); const out = e.type === 'expense' || (e.type === 'move' && e.from === a.id);
-    return `<div class="li" data-act="entry-edit" data-id="${e.id}"><div class="ic">${l.ic}</div><div class="grow"><div>${esc(l.t)}</div><div class="tiny muted">${fmtDate(new Date(e.ts))}${e.note ? ' · ' + esc(e.note) : ''}</div></div><div class="amt ${out ? '' : 'pos'}">${out ? '−' : '+'}${kr(e.amount)}</div></div>`; }).join('')
+  ${noteSummary(list.filter(e => e.type === 'expense'))}${rows.length ? `<h2>Hvad gik pengene til?</h2><div class="card">${rows.map(([n, v]) => `<div style="padding:6px 0"><div class="between small"><span>${v.ic} ${esc(n)}</span><b>${kr(v.sum)}</b></div><div class="bar thin"><i style="width:${Math.max(3, v.sum / max * 100)}%"></i></div></div>`).join('')}</div><h2>Alle registreringer</h2>` : ''}
+  <div class="card">${list.length ? list.map(e => { const out = e.type === 'expense' || (e.type === 'move' && e.from === a.id); return entryLine(e, out, !out); }).join('')
     : '<p class="small muted" style="margin:0">Intet registreret på denne konto i perioden.</p>'}</div>`;
 }
 const backTo = () => `<button class="btn link" data-act="tab" data-tab="overblik">‹ Overblik</button>`;
