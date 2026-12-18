@@ -1968,7 +1968,8 @@ function noteGroups(list){
   return Object.values(g).sort((a, b) => b.sum - a.sum);
 }
 function noteSummary(list){
-  const nl = noteGroups(list); if (!nl.length) return '';
+  // kun når det samler noget: står hver note kun én gang, viser listen nedenfor det samme
+  const nl = noteGroups(list); if (!nl.some(x => x.c > 1)) return '';
   const tot = list.reduce((a, e) => a + e.amount, 0), withN = nl.reduce((a, x) => a + x.sum, 0), max = nl[0].sum;
   return `<h2>Efter note</h2><div class="card">${nl.map(x => `<div style="padding:6px 0"><div class="between small"><span>📝 ${esc(x.n)}${x.c > 1 ? ` <span class="tiny muted">(${x.c} køb)</span>` : ''}</span><b>${kr(x.sum)}</b></div><div class="bar thin"><i style="width:${Math.max(3, x.sum / max * 100)}%"></i></div></div>`).join('')}${withN < tot ? `<div class="between small muted" style="padding:6px 0 0"><span>Uden note</span><span>${kr(tot - withN)}</span></div>` : ''}</div>`;
 }
