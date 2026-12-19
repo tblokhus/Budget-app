@@ -2567,6 +2567,30 @@ function dashStatus(){
   return `<div class="card" style="display:flex;gap:14px;align-items:center;padding:14px 16px"><div style="position:relative;flex:none;color:var(--ink,#333)">${ringSvg(f, 92, 11, over ? 'var(--warm)' : 'var(--accent)', pace)}<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px">${Math.round(f * 100)}%</div></div>
     <div style="min-width:0"><div class="tiny muted">${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage til løn</div><div style="margin:3px 0"><b style="font-size:18px">${kr(spent)}</b> <span class="small muted">brugt af ${kr(budget)}</span></div><div class="small">${msg}</div></div></div>`;
 }
+function dashTop(){ // én linje pr. slags forbrug – hver med sin egen bjælke; ingen samlet procent
+  const p = curPeriod(), pk = p.key, accs = varAccounts().filter(a => a.id !== 'tantfjas' || !funUnused());
+  const ownIt = it => (it.person || it.id === 'diverse') && accOf(it) === 'hverdag';
+  const hideP = it => twoAdults() && (it.person === 'a1' || it.person === 'a2') && it.person !== myPerson();
+  const lines = [];
+  const mode = its => { const r = its.filter(isRoll).length; return !its.length ? '' : r === its.length ? 'resten gemmes' : r === 0 ? 'nulstilles ved løn' : ''; };
+  accs.forEach(a => { const st = a.id === 'hverdag' ? foodStatus() : accStatus(a.id);
+    const its = activeItems().filter(it => accOf(it) === a.id && it.kind === 'var' && !offBudget(it) && !(a.id === 'hverdag' && ownIt(it)));
+    if (!(st.budget > 0) && !(st.spent > 0) && !its.length) return;
+    const carry = its.filter(isRoll).reduce((x, it) => x + rollCarry(it), 0);
+    const one = its.length === 1 && its[0].person && !['a1', 'a2'].includes(its[0].person) ? its[0] : null;
+    lines.push({act: `data-act="acc-open" data-id="${a.id}"`, ic: one ? (one.ic || a.icon) : a.icon, name: one ? personName(one.person) : a.name, budget: st.budget, spent: st.spent, mode: mode(its), carry}); });
+  activeItems().filter(it => it.kind === 'var' && !offBudget(it) && ownIt(it) && !hideP(it)).forEach(it => { const pl = postLeft(it);
+    if (!(pl.budget > 0) && !(pl.spent > 0)) return;
+    lines.push({act: `data-act="post-open" data-k="i:${it.id}"`, ic: it.ic || '👛', name: it.person ? `${it.name} – ${personName(it.person)}` : it.name, budget: pl.budget, spent: pl.spent, mode: mode([it]), carry: isRoll(it) ? rollCarry(it) : 0}); });
+  const row = l => { const left = l.budget - l.spent, pct = l.budget > 0 ? Math.min(100, Math.max(0, l.spent / l.budget * 100)) : (l.spent > 0 ? 100 : 0);
+    const extra = [l.carry > 0 ? `inkl. ${kr(l.carry)} gemt fra før` : l.carry < 0 ? `${kr(-l.carry)} trukket fra sidste måned` : '', l.mode].filter(Boolean).join(' · ');
+    return `<div class="srow" ${l.act}><div class="between"><span class="small" style="min-width:0">${l.ic} <b>${esc(l.name)}</b></span><span class="small" style="font-weight:600;white-space:nowrap;margin-left:8px;${left < 0 ? 'color:var(--warm)' : ''}">${left < 0 ? kr(-left) + ' over' : kr(left) + ' tilbage'}</span></div>
+      <div class="bar thin ${tone(left, l.budget)}"><i style="width:${pct}%"></i>${paceMark()}</div>
+      <div class="tiny muted" style="margin-top:3px">${kr(l.spent)} af ${kr(l.budget)}${extra ? ' · ' + extra : ''}</div></div>`; };
+  return `<div class="card" style="padding:10px 16px 10px"><div class="tiny muted" style="padding:2px 0 4px">${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage til løn</div>
+    ${lines.length ? lines.map(row).join('') : '<p class="small muted" style="margin:6px 0">Ingen løbende poster endnu.</p>'}
+    <p class="tiny muted" style="margin:6px 0 0">Stregen viser, hvor langt du er i måneden. Tryk for at se, hvad pengene gik til.</p></div>`;
+}
 function dashDonut(){
   const A = budgetAreas(), tot = A.reduce((x, a) => x + a.m, 0); if (!tot) return '';
   const size = 132, r = 50, sw = 22, c = 2 * Math.PI * r; let off = 0;
@@ -2618,18 +2642,9 @@ function vOverview(){
   return `
   <h1>Overblik</h1>${tipHtml('overblik')}
   ${gapBanner()}${estBanner()}
-  ${dashStatus()}
+  ${dashTop()}
+  ${reserveCard(p.key)}
   ${dashDonut()}
-  <h2>Denne måned</h2>
-  ${(() => { const rows = postsFor(p.key, false); UI.postPk = null; UI.postBack = 'overblik';
-    const own = r => { const it = r.key.startsWith('i:') ? itemById(r.key.slice(2)) : null; return !!it && (it.person || it.id === 'diverse') && accOf(it) === 'hverdag'; };
-    const ownRows = rows.filter(own).filter(r => r.budget > 0 || r.spent > 0).filter(r => { const pp = itemById(r.key.slice(2)).person; return !(twoAdults() && (pp === 'a1' || pp === 'a2') && pp !== myPerson()); });
-    return accs.map(a => { const s = a.id === 'hverdag' ? foodStatus() : accStatus(a.id); const sub = rows.filter(r => r.acc === a.id && !own(r));
-      const show = a.id === 'tantfjas' || !feat('posts') ? [] : sub.filter(r => r.budget > 0 || r.spent > 0);
-      return `<div class="card" style="padding:6px 16px 10px">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`, s)}${show.length > 1 || (show.length === 1 && show[0].budget < s.budget - 1) ? show.map(r => postRow(r, {sub: true})).join('') : ''}</div>`; }).join('')
-      + (ownRows.length ? `<div class="card" style="padding:6px 16px 10px">${ownRows.map(r => postRow(r)).join('')}</div>` : '')
-      + reserveCard(p.key); })()}
-  <p class="tiny muted" style="margin-top:-2px">Den lille streg viser, hvor langt du er i måneden. Tryk for at se, hvad pengene gik til.</p>
   ${dashCats(p.key)}
   ${dashTrend()}
   ${dashDreams()}
