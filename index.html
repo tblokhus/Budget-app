@@ -1021,6 +1021,7 @@ function wDreams(){
     <div class="row"><div class="grow"><label class="f">Mål</label><input data-in="dream" data-id="buffer" data-f="target" inputmode="decimal" value="${b.target || ''}"></div>
     <div class="grow"><label class="f">Pr. måned</label><input data-in="dream" data-id="buffer" data-f="monthly" inputmode="decimal" value="${b.monthly || ''}"></div></div>
     <label class="f">Har du allerede noget sparet op?</label><input data-in="dream" data-id="buffer" data-f="saved" inputmode="decimal" value="${b.saved || ''}" placeholder="0 kr.">
+    ${bufferRecHtml()}
   </div>
   ${['rejse', 'opsparing'].map(k => { const d = pot(k); if (!d) return ''; return `<h2>${d.emoji} ${esc(d.name)}</h2>
   <div class="card">
@@ -1454,12 +1455,12 @@ function openBankInfo(k){
   b.items.forEach(i => rows.push({ic: i.ic || (i.kind === 'fixed' ? '🧾' : '🛒'), n: itemFull(i), m: monthly(i), sub: (i.kind === 'fixed' ? 'trækkes automatisk' : isReserve(i) ? 'lægges til side' : 'med knap') + ((i.freq || 'm') !== 'm' ? ` · ${kr(i.amount)} ${FREQ[i.freq] ? FREQ[i.freq].label : ''}` : ''), id: i.id}));
   b.pots.forEach(d => { const m = dreamMonthly(d); let sub = d.isBuffer ? (bufferFull() ? 'fyldt – beløbet går nu til Opsparing' : `mål ${kr(d.target || 0)}`) : d.target ? `mål ${kr(d.target)}` : 'opsparing';
     if (d.pot === 'opsparing' && bufferFull() && buffer() && buffer().monthly) sub = `${kr(d.monthly || 0)} + ${kr(buffer().monthly)} fra bufferen, som er fyldt`;
-    rows.push({ic: d.emoji || '🌱', n: d.name || 'Drøm', m, sub}); });
+    rows.push({ic: d.emoji || '🌱', n: d.name || 'Drøm', m, sub: d.isBuffer ? sub + ' · tryk for at rette' : sub, buf: !!d.isBuffer}); });
   if (k === 'invest') S.invest.list.forEach(x => rows.push({ic: '📈', n: x.name || 'Investering', m: x.monthly || 0, sub: 'fast investering'}));
   const tot = rows.reduce((x, r) => x + r.m, 0);
   openSheet(`<div class="sh"><span class="ic">${b.icon}</span><div><b>${esc(b.name)}</b><div class="small muted">${kr(Math.round(tot))} om måneden</div></div></div>
     <p class="small muted" style="margin:10px 0 6px">Det består overførslen af:</p>
-    <div class="card" style="padding:4px 14px">${rows.length ? rows.sort((x, y) => y.m - x.m).map(r => `<div class="between" style="padding:8px 0;gap:10px;border-top:1px solid var(--line)"><span class="small" style="min-width:0">${r.ic} <b>${esc(r.n)}</b><div class="tiny muted">${r.sub}</div></span><b class="small" style="white-space:nowrap">${kr(Math.round(r.m))}</b></div>`).join('') : '<p class="small muted">Intet endnu.</p>'}
+    <div class="card" style="padding:4px 14px">${rows.length ? rows.sort((x, y) => y.m - x.m).map(r => `<div class="between" style="padding:8px 0;gap:10px;border-top:1px solid var(--line)${r.buf ? ';cursor:pointer' : ''}"${r.buf ? ' data-act="buf-open"' : ''}><span class="small" style="min-width:0">${r.ic} <b>${esc(r.n)}</b><div class="tiny muted">${r.sub}</div></span><b class="small" style="white-space:nowrap">${kr(Math.round(r.m))}</b></div>`).join('') : '<p class="small muted">Intet endnu.</p>'}
       <div class="between" style="padding:9px 0 6px;border-top:2px solid var(--line)"><span class="small"><b>I alt</b></span><b>${kr(Math.round(tot))}</b></div></div>
     ${b.card ? '<p class="tiny muted">💳 Kortet sidder på denne konto.</p>' : ''}${delBankNote(k)}
     ${canDelBank(k) ? `<p style="margin:8px 0 0"><button class="btn link small" style="padding:0;color:var(--warm)" data-act="bank-del" data-k="${k}">🗑 Slet konto</button></p>` : ''}
@@ -2098,6 +2099,31 @@ function payStats(i){ // de seneste lønperioder, hvor lønnen er skrevet ind
   if (!tot.length) return null;
   return {n: tot.length, avg: Math.round(tot.reduce((a, x) => a + x, 0) / tot.length), min: Math.min(...tot), net: Math.round(tot.reduce((a, x) => a + x - payNeed(i), 0))};
 }
+/* bufferen: anbefalet størrelse ud fra månedens udgifter (og provision, hvis lønnen svinger) */
+function bufferRecs(){
+  const t = totals(), exp = Object.entries(t.per).filter(([k]) => !['buffer', 'droemme', 'rejse', 'opsparing', 'invest'].includes(k)).reduce((a, [, v]) => a + v, 0);
+  const r = v => Math.ceil(v / 1000) * 1000;
+  if (t.prov > 0) return [{k: 'rec', v: r(exp + t.prov * 4), l: 'Anbefalet', why: 'én måneds udgifter + 4 måneder med kun grundløn'}, {k: 'safe', v: r(exp + t.prov * 12), l: 'Helt sikker', why: 'én måneds udgifter + et helt år uden provision'}];
+  return [{k: 'min', v: r(exp), l: 'Godt at starte med', why: 'én måneds udgifter'}, {k: 'rec', v: r(exp * 3), l: 'Solid', why: 'tre måneders udgifter – hvis du mister jobbet eller bliver syg'}];
+}
+function bufferRecHtml(){
+  const b = buffer(); if (!b) return '';
+  return `<div class="tiny muted" style="margin:8px 0 4px">Anbefaling til målet:</div>${bufferRecs().map(x => `<button class="li" style="width:100%;border:0;background:${b.target === x.v ? 'var(--accent-soft)' : 'rgba(0,0,0,.03)'};border-radius:10px;padding:8px 10px;margin:4px 0;font:inherit;color:inherit;text-align:left;cursor:pointer" data-act="buf-target" data-v="${x.v}"><div class="grow"><b class="small">${x.l}: ${kr(x.v)}</b>${b.target === x.v ? ' <span class="tiny">✓</span>' : ''}<div class="tiny muted">${x.why}</div></div></button>`).join('')}`;
+}
+function openBuffer(){
+  const b = buffer(); if (!b) return; UI.bufOpen = true;
+  openSheet(`<div class="sh"><span class="ic">🛟</span><div><b>Buffer</b><div class="small muted">${kr(b.saved || 0)} af ${kr(b.target || 0)}</div></div></div>
+    <p class="small muted" style="margin:8px 0">Penge til det uventede – en tandlægeregning, en vaskemaskine${totals().prov > 0 ? ', en måned med kun grundløn' : ''}. Så vælter én regning ikke budgettet.</p>
+    <div class="row"><div class="grow"><label class="f">Mål</label><input id="bfT" inputmode="decimal" value="${b.target || ''}"></div><div class="grow"><label class="f">Pr. måned</label><input id="bfM" inputmode="decimal" value="${b.monthly || ''}"></div></div>
+    <label class="f">Står på bufferen nu</label><input id="bfS" inputmode="decimal" value="${b.saved || 0}">
+    ${bufferRecHtml()}
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="buf-save">Gem</button></div>`);
+}
+function saveBuffer(){
+  const b = buffer(); if (!b) return; const T = parseAmount($('#bfT').value), M = parseAmount($('#bfM').value), Sv = parseAmount($('#bfS').value);
+  if (!isNaN(T) && T >= 0) b.target = Math.round(T); if (!isNaN(M) && M >= 0) b.monthly = Math.round(M); if (!isNaN(Sv) && Sv >= 0) b.saved = Math.round(Sv);
+  UI.bufOpen = false; save(); closeSheet(); rerenderKeep(); toast('Bufferen er gemt.');
+}
 function payBaseHint(){ return ''; } // grundlønnen er grundlaget – det lærer appen ikke om
 function payYear(i){ // provision og bonus i år: hvad er kommet, og hvad budgettet har brug for
   const y = String(new Date().getFullYear()), keys = Object.keys(S.payLog || {}).filter(k => k.startsWith(y) && ((S.payLog[k] || {})[i.id] || {}).got > 0);
@@ -2110,10 +2136,9 @@ function payStatus(){ // "Holder budgettet?": provision i år og bufferens stør
     const diff = Y.got - Y.soFar;
     const line = Y.needM > 0 ? `Budgettet har brug for ${kr(Y.needM)} om måneden ud over grundlønnen – ${kr(Y.needY)} om året. ${diff >= 0 ? `For de ${Y.n} ${Y.n === 1 ? 'måned' : 'måneder'}, appen har set, er du ${diff > 100 ? kr(diff) + ' foran' : 'lige på'}. 👍` : `For de ${Y.n} ${Y.n === 1 ? 'måned' : 'måneder'}, appen har set, er du ${kr(-diff)} bagud${b && (b.saved || 0) >= -diff ? ' – bufferen dækker indtil videre' : ''}.`}` : 'Grundlønnen dækker hele budgettet, så alt dette er ekstra. 👍';
     let buf = '';
-    if (b && Y.needM > 0){ const rec = Math.ceil((t.out + Y.needM * 4) / 1000) * 1000, safe = Math.ceil((t.out + Y.needM * 12) / 1000) * 1000, cover = Math.floor((b.saved || 0) / Y.needM);
+    if (b && Y.needM > 0){ const cover = Math.floor((b.saved || 0) / Y.needM);
       buf = `<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><p class="small" style="margin:0 0 6px">🛟 Bufferen står på ${kr(b.saved || 0)} og kan dække ca. ${cover} ${cover === 1 ? 'måned' : 'måneder'} med kun grundløn.${b.target > 0 ? ` Målet er ${kr(b.target)}` : ''}</p>
-        ${b.target !== rec && b.target !== safe ? `<p class="tiny muted" style="margin:0 0 6px">Anbefalet: én måneds udgifter og 4 magre måneder – ${kr(rec)}. Helt sikker: et helt år uden provision – ${kr(safe)}.</p>
-        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small soft" data-act="buf-target" data-v="${rec}">Mål ${kr(rec)}</button><button class="btn small ghost" data-act="buf-target" data-v="${safe}">Mål ${kr(safe)}</button></div>` : `<p class="tiny muted" style="margin:0">${b.target === rec ? 'Det er det anbefalede: én måneds udgifter og 4 magre måneder.' : 'Det dækker et helt år uden provision.'} Du kan selv ændre målet under Drømme.</p>`}</div>`; }
+        <button class="btn link small" style="padding:0" data-act="buf-open">Ret bufferen og se anbefaling ›</button></div>`; }
     return `<div class="card soft"><div class="between small"><b>💼 Provision og bonus i år</b><b>${kr(Y.got)}</b></div>
       ${Y.needY > 0 ? `<div class="bar" style="margin:8px 0 4px;position:relative"><i style="width:${Math.max(2, pct)}%"></i><span style="position:absolute;left:${mark}%;top:-3px;bottom:-3px;width:2px;background:var(--ink,#333);opacity:.45"></span></div><div class="tiny muted">${kr(Y.got)} af ${kr(Y.needY)}</div>` : ''}
       <p class="small" style="margin:6px 0 0">${line}</p>${buf}</div>`; }).join('');
@@ -2752,7 +2777,7 @@ function vDreams(){
       <div class="bar big" style="margin:8px 0 6px"><i style="width:${pct}%"></i></div>
       <div class="tiny muted">${kr(d.saved)} af ${kr(d.target)}${m > 0 ? ` · ${kr(m)}/md` : ''}${when ? ' · ' + when : ''}</div></div></div>
       ${pct >= 100 ? `<p class="small" style="margin:10px 0 0">${d.isBuffer ? 'Bufferen er fyldt. Nu går det månedlige beløb til Opsparing. 🌿' : 'Du har nået det. Godt gået. 🌿'}</p>` : ''}
-      <div class="btns"><button class="btn small soft" data-act="to-dream" data-id="${d.id}">Læg penge i</button>${useBtn}<button class="btn small ghost" data-act="dream-edit" data-id="${d.id}">Ret</button></div>
+      <div class="btns"><button class="btn small soft" data-act="to-dream" data-id="${d.id}">Læg penge i</button>${useBtn}<button class="btn small ghost" data-act="${d.isBuffer ? 'buf-open' : 'dream-edit'}" data-id="${d.id}">Ret</button></div>
     </div>`; }).join('')}
   <button class="btn soft" data-act="dream-new">+ Ny drøm</button>`;
 }
@@ -2845,6 +2870,7 @@ function vBankMain(){
   return `${back()}<h1>Bank</h1>${tip}
   ${full ? pre + s3 : ''}
   ${feat('recon') || feat('check') || full ? reconSummary() : ''}
+  ${buffer() ? `<div class="card" style="padding:12px 16px;cursor:pointer" data-act="buf-open"><div class="between"><b>🛟 Buffer</b><span class="small">${kr(buffer().saved || 0)} af ${kr(buffer().target || 0)} ›</span></div><div class="bar thin" style="margin-top:6px"><i style="width:${Math.min(100, (buffer().saved || 0) / Math.max(1, buffer().target || 1) * 100)}%"></i></div><div class="tiny muted" style="margin-top:4px">${kr(buffer().monthly || 0)} om måneden · tryk for at rette mål og se anbefaling</div></div>` : ''}
   ${full && done < cl.length ? `<details class="fold" data-f="start" ${(UI.folds || {}).start ? 'open' : ''}><summary>Kom i gang i banken <span class="pill">${done} af ${cl.length}</span></summary>${s4}</details>` : ''}
   <details class="fold" data-f="tilpas" ${(UI.folds || {}).tilpas ? 'open' : ''}><summary>Tilpas konti</summary>
     <button class="btn block soft" style="margin-top:10px" data-act="bal-open">✍️ Skriv, hvad der står på kontiene nu</button>
@@ -3667,7 +3693,8 @@ const ACT = {
   'edit-bolig': () => { UI.edit = true; UI.screen = 'wizard'; const k = steps().indexOf('bolig'); S.step = k >= 0 ? k : 0; render(); window.scrollTo(0, 0); },
   'pay-save': el => savePay(el.dataset.id), 'pay-ask': el => openPayAsk(el.dataset.id), 'pay-extra': el => openPayExtra(el.dataset.id), 'pay-short': el => openPayShort(el.dataset.id),
   'pay-extra-to': el => payExtraTo(el.dataset.id, el.dataset.to), 'pay-short-save': el => savePayShort(el.dataset.mode), 'pay-remind-done': el => payRemindDone(el.dataset.id),
-  'buf-target': el => { const b = buffer(); if (b){ b.target = +el.dataset.v; save(); rerenderKeep(); toast(`Bufferens mål er nu ${kr(b.target)}.`); } },
+  'buf-target': el => { const b = buffer(); if (b){ b.target = +el.dataset.v; save(); if (el.closest('#sheet')){ const t = $('#bfT'), m = $('#bfM'), sv = $('#bfS'); const keepM = m ? m.value : null, keepS = sv ? sv.value : null; openBuffer(); if (keepM !== null) $('#bfM').value = keepM; if (keepS !== null) $('#bfS').value = keepS; } rerenderKeep(); toast(`Bufferens mål er nu ${kr(b.target)}.`); } },
+  'buf-open': openBuffer, 'buf-save': saveBuffer,
   'paybase-yes': el => { const i = S.income.find(x => x.id === el.dataset.id); if (i){ i.amount = +el.dataset.v; i.est = false; save(); rerenderKeep(); toast(`Grundbeløbet er nu ${kr(i.amount)}.`); } },
   'paybase-no': el => { S.snooze = S.snooze || {}; S.snooze['paybase:' + el.dataset.id + ':' + curPeriod().key] = 1; save(); rerenderKeep(); },
   'res-adjust': el => { const it = itemById(el.dataset.id), y = +el.dataset.y; if (!it || !y) return; const f = (FREQ[it.freq || 'm'] || FREQ.m).f; it.amount = Math.round(y / 12 / f); it.touched = true; save(); rerenderKeep(); toast(`${esc(itemFull(it))} er nu ${kr(y)} om året.`); },
