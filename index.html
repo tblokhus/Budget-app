@@ -2532,15 +2532,95 @@ function envelopesHtml(){
   <p class="tiny muted" style="margin:8px 2px 0">Det appen regner med står på hver konto. <button class="btn link tiny" style="padding:0" data-act="bal-open">Skriv saldi</button> · <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="bank">Vælg konti ›</button></p>
   <h2>Budget denne måned</h2>`;
 }
+/* ---------- Overblik som dashboard ---------- */
+const DCOL = {bolig: '#4f7d63', mad: '#8fb39a', bil: '#c9a66b', boern: '#e0a37e', lomme: '#b48ead', res: '#7a9cc6', fast: '#a8a29a', spar: '#5fa89a'};
+const DNAME = {bolig: ['🏠', 'Bolig'], mad: ['🛒', 'Mad og husholdning'], bil: ['🚗', 'Bil og transport'], boern: ['🧒', 'Børn'], lomme: ['👛', 'Lommepenge og fornøjelser'], res: ['🗓️', 'Sat til side'], fast: ['📄', 'Andre faste udgifter'], spar: ['🌱', 'Opsparing, ferie og drømme']};
+function areaOf(it){
+  if (isReserve(it)) return 'res';
+  if (it.g === 'bolig') return 'bolig';
+  if (it.g === 'bil') return 'bil';
+  if (it.person && it.person !== 'a1' && it.person !== 'a2') return 'boern';
+  if (it.g === 'boern') return 'boern';
+  if (it.person || accOf(it) === 'tantfjas' || it.g === 'tantfjas') return 'lomme';
+  if (it.kind === 'var' && accOf(it) === 'hverdag') return 'mad';
+  return 'fast';
+}
+function budgetAreas(){
+  const a = {}; Object.keys(DNAME).forEach(k => a[k] = {k, m: 0, items: []});
+  activeItems().forEach(it => { const m = monthly(it); if (!(m > 0)) return; const k = areaOf(it); a[k].m += m; a[k].items.push({n: itemFull(it), ic: it.ic || DNAME[k][0], m}); });
+  const t = totals(), sp = (t.per.buffer || 0) + (t.per.droemme || 0) + (t.per.rejse || 0) + (t.per.opsparing || 0) + (t.per.invest || 0);
+  a.spar.m = sp; [buffer(), pot('rejse'), pot('opsparing'), ...customPots(), ...realDreams()].filter(Boolean).forEach(d => { const m = dreamMonthly(d); if (m > 0) a.spar.items.push({n: d.name || 'Drøm', ic: d.emoji || '🌱', m}); });
+  if (S.invest && S.invest.on) S.invest.list.filter(x => x.monthly > 0).forEach(x => a.spar.items.push({n: x.name || 'Investering', ic: '📈', m: x.monthly}));
+  return Object.values(a).filter(x => x.m > 0.5).sort((x, y) => y.m - x.m);
+}
+function ringSvg(pct, size, stroke, col, pace){
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, pct));
+  const pm = pace !== undefined ? (() => { const a = pace * 2 * Math.PI - Math.PI / 2, x1 = size / 2 + (r - stroke / 2 - 2) * Math.cos(a), y1 = size / 2 + (r - stroke / 2 - 2) * Math.sin(a), x2 = size / 2 + (r + stroke / 2 + 2) * Math.cos(a), y2 = size / 2 + (r + stroke / 2 + 2) * Math.sin(a); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="currentColor" stroke-width="2" opacity=".55"/>`; })() : '';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(0,0,0,.08)" stroke-width="${stroke}"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>${pm}</svg>`;
+}
+function dashStatus(){
+  const p = curPeriod(), accs = varAccounts().filter(a => a.id !== 'tantfjas' || !funUnused());
+  let budget = 0, spent = 0; accs.forEach(a => { const st = accStatus(a.id); budget += Math.max(0, st.budget); spent += st.spent; });
+  const pace = Math.min(1, Math.max(0, (Date.now() - p.start.getTime()) / (p.end - p.start))), f = budget > 0 ? spent / budget : 0;
+  const ok = f <= pace + 0.05, over = spent > budget;
+  const msg = over ? 'Du har brugt lidt mere end budgettet. Det sker – se nedenfor, hvor det er.' : ok ? '👍 Du ligger godt.' : 'Du bruger lidt hurtigere, end måneden går. Hold øje med de poster, der er længst fremme.';
+  return `<div class="card" style="display:flex;gap:14px;align-items:center;padding:14px 16px"><div style="position:relative;flex:none;color:var(--ink,#333)">${ringSvg(f, 92, 11, over ? 'var(--warm)' : 'var(--accent)', pace)}<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px">${Math.round(f * 100)}%</div></div>
+    <div style="min-width:0"><div class="tiny muted">${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage til løn</div><div style="margin:3px 0"><b style="font-size:18px">${kr(spent)}</b> <span class="small muted">brugt af ${kr(budget)}</span></div><div class="small">${msg}</div></div></div>`;
+}
+function dashDonut(){
+  const A = budgetAreas(), tot = A.reduce((x, a) => x + a.m, 0); if (!tot) return '';
+  const size = 132, r = 50, sw = 22, c = 2 * Math.PI * r; let off = 0;
+  const arcs = A.map(a => { const l = a.m / tot * c, g = A.length > 1 ? Math.min(1.5, l / 4) : 0; const el = `<circle cx="66" cy="66" r="${r}" fill="none" stroke="${DCOL[a.k]}" stroke-width="${sw}" stroke-dasharray="${Math.max(0.1, l - g).toFixed(2)} ${(c - l + g).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 66 66)" data-act="area-open" data-k="${a.k}" style="cursor:pointer"/>`; off += l; return el; }).join('');
+  return `<h2>Hvor går pengene hen?</h2><div class="card" style="padding:14px 16px"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:center">
+    <div style="position:relative;flex:none"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${arcs}</svg><div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none"><b style="font-size:15px">${kr(tot)}</b><span class="tiny muted">om måneden</span></div></div>
+    <div style="min-width:0;flex:1 1 175px">${A.map(a => `<div data-act="area-open" data-k="${a.k}" style="display:flex;gap:7px;align-items:center;padding:3px 0;cursor:pointer"><span style="width:10px;height:10px;border-radius:3px;background:${DCOL[a.k]};flex:none"></span><span class="tiny" style="flex:1;min-width:0;line-height:1.25">${DNAME[a.k][1]}</span><span class="tiny muted" style="flex:none">${Math.round(a.m / tot * 100)}%</span></div>`).join('')}</div></div>
+    <p class="tiny muted" style="margin:8px 0 0">Hele budgettet fordelt. Tryk på en farve for at se posterne.</p></div>`;
+}
+function openArea(k){
+  const a = budgetAreas().find(x => x.k === k); if (!a) return;
+  openSheet(`<div class="sh"><span class="ic">${DNAME[k][0]}</span><div><b>${DNAME[k][1]}</b><div class="small muted">${kr(a.m)} om måneden · ${kr(a.m * 12)} om året</div></div></div>
+    <div class="card" style="padding:4px 14px;margin-top:10px">${a.items.sort((x, y) => y.m - x.m).map(x => `<div class="between small" style="padding:8px 0;border-top:1px solid var(--line);gap:10px"><span style="min-width:0">${x.ic} ${esc(x.n)}</span><b style="flex:none">${kr(x.m)}</b></div>`).join('')}</div>
+    <p class="tiny muted">Beløb pr. måned. Poster, der betales sjældnere, er regnet om til en måned.</p><button class="btn mt" data-act="sheet-close">Luk</button>`);
+}
+function dashCats(pk){
+  const ex = S.entries.filter(e => e.p === pk && e.type === 'expense'); if (!ex.length) return '';
+  const by = {}; ex.forEach(e => { const l = entryLabel(e); (by[l.t] = by[l.t] || {t: l.t, ic: l.ic, sum: 0, n: 0}).sum += e.amount; by[l.t].n++; });
+  const all = Object.values(by).sort((a, b) => b.sum - a.sum), max = all[0].sum, show = UI.catAll ? all : all.slice(0, 6);
+  return `<h2>Det har du brugt pengene på</h2><div class="card" style="padding:6px 16px 10px">${show.map(c => `<div data-act="cat-open" data-t="${esc(c.t)}" style="padding:7px 0;cursor:pointer"><div class="between small"><span>${c.ic} ${esc(c.t)}${c.n > 1 ? ` <span class="tiny muted">(${c.n})</span>` : ''}</span><b>${kr(c.sum)}</b></div><div class="bar thin"><i style="width:${Math.max(3, c.sum / max * 100)}%"></i></div></div>`).join('')}
+    ${all.length > 6 ? `<button class="btn link small" style="padding:6px 0 0" data-act="cat-all">${UI.catAll ? 'Vis færre' : `Vis alle ${all.length} ›`}</button>` : ''}</div>`;
+}
+function openCat(t){
+  const pk = curPeriod().key, list = S.entries.filter(e => e.p === pk && e.type === 'expense' && entryLabel(e).t === t).sort((a, b) => b.ts - a.ts);
+  openSheet(`<h3>${list.length ? entryLabel(list[0]).ic : ''} ${esc(t)}</h3><p class="small muted" style="margin-top:0">${kr(list.reduce((a, e) => a + e.amount, 0))} denne måned · ${list.length} ${list.length === 1 ? 'køb' : 'køb'}</p>
+    ${noteSummary(list)}<div class="card" style="padding:0 14px">${list.map(e => entryLine(e)).join('')}</div><button class="btn mt" data-act="sheet-close">Luk</button>`);
+}
+function dashTrend(){
+  const keys = periodKeys().filter(k => k !== 'pre').slice(0, 6).reverse();
+  const vals = keys.map(k => S.entries.filter(e => e.p === k && e.type === 'expense' && !offBudget(itemById(e.item))).reduce((a, e) => a + e.amount, 0));
+  if (vals.filter(v => v > 0).length < 2) return '';
+  const max = Math.max(...vals) || 1, cur = curPeriod().key;
+  const lab = k => { const d = new Date(k + 'T12:00:00'); d.setDate(d.getDate() + 15); return isNaN(d) ? '' : new Intl.DateTimeFormat('da-DK', {month: 'short'}).format(d).replace('.', ''); };
+  return `<h2>Forbrug de seneste måneder</h2><div class="card" style="padding:14px 16px 10px"><div style="display:flex;gap:8px;align-items:flex-end;height:110px">${keys.map((k, i) => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0"><span class="tiny muted" style="font-size:10px;white-space:nowrap">${vals[i] >= 1000 ? (vals[i] / 1000).toFixed(vals[i] >= 10000 ? 0 : 1).replace('.', ',') + 'k' : Math.round(vals[i])}</span><div style="width:100%;max-width:34px;border-radius:6px 6px 2px 2px;background:${k === cur ? 'var(--accent)' : 'var(--accent-soft, #dfeae2)'};height:${Math.max(2, vals[i] / max * 80)}px;margin-top:3px"></div><span class="tiny muted" style="margin-top:4px">${lab(k)}</span></div>`).join('')}</div>
+    <p class="tiny muted" style="margin:8px 0 0">Det, du har skrevet ind af løbende forbrug pr. lønperiode${keys.includes(cur) ? ' – den mørke er denne måned, som ikke er slut endnu' : ''}.</p></div>`;
+}
+function dashDreams(){
+  const inv = S.invest && S.invest.on && S.invest.list.some(x => x.monthly > 0);
+  const ds = [buffer(), ...S.dreams.filter(d => d.pot && d.on && d.pot !== 'opsparing'), pot('opsparing') && pot('opsparing').on ? pot('opsparing') : null, ...realDreams()].filter(Boolean);
+  if (!ds.length && !inv) return '';
+  return `<h2>${ds.some(d => d.isBuffer || d.pot) ? 'Opsparing og drømme' : 'Drømme'}</h2><div class="card" style="padding:12px 10px"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px">${ds.map(d => { const has = d.target > 0, pct = has ? Math.min(1, (d.saved || 0) / d.target) : 0;
+    return `<div data-act="tab" data-tab="droemme" style="text-align:center;cursor:pointer;min-width:0"><div style="position:relative;width:64px;height:64px;margin:0 auto">${ringSvg(has ? pct : 1, 64, 7, has ? 'var(--accent)' : 'var(--accent-soft, #dfeae2)')}<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px">${d.emoji || '🌱'}</div></div>
+      <div class="tiny" style="margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${esc(d.name || 'Drøm')}</b></div><div class="tiny muted">${has ? Math.round(pct * 100) + ' %' : kr(d.saved || 0)}</div></div>`; }).join('')}</div>
+    ${S.invest && S.invest.on && S.invest.list.some(x => x.monthly > 0) ? `<div style="border-top:1px solid var(--line);margin-top:10px;padding:4px 6px 0">${S.invest.list.filter(x => x.monthly > 0).map(x => `<div class="between small" style="padding:6px 0;gap:10px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📈 ${esc(x.name || 'Investering')}</span><span class="muted" style="flex:none">${kr(x.monthly)}/md</span></div>`).join('')}</div>` : ''}</div>`;
+}
 function vOverview(){
   const p = curPeriod();
   const accs = varAccounts().filter(a => a.id !== 'tantfjas' || !funUnused());
-  const dreams = [...realDreams(), buffer()].filter(Boolean);
   return `
   <h1>Overblik</h1>${tipHtml('overblik')}
   ${gapBanner()}${estBanner()}
-  <p class="hello" style="margin-bottom:10px">${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage til løn</p>
-  ${feat('bank') ? envelopesHtml() : ''}
+  ${dashStatus()}
+  ${dashDonut()}
+  <h2>Denne måned</h2>
   ${(() => { const rows = postsFor(p.key, false); UI.postPk = null; UI.postBack = 'overblik';
     const own = r => { const it = r.key.startsWith('i:') ? itemById(r.key.slice(2)) : null; return !!it && (it.person || it.id === 'diverse') && accOf(it) === 'hverdag'; };
     const ownRows = rows.filter(own).filter(r => r.budget > 0 || r.spent > 0).filter(r => { const pp = itemById(r.key.slice(2)).person; return !(twoAdults() && (pp === 'a1' || pp === 'a2') && pp !== myPerson()); });
@@ -2549,15 +2629,16 @@ function vOverview(){
       return `<div class="card" style="padding:6px 16px 10px">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`, s)}${show.length > 1 || (show.length === 1 && show[0].budget < s.budget - 1) ? show.map(r => postRow(r, {sub: true})).join('') : ''}</div>`; }).join('')
       + (ownRows.length ? `<div class="card" style="padding:6px 16px 10px">${ownRows.map(r => postRow(r)).join('')}</div>` : '')
       + reserveCard(p.key); })()}
-  <p class="tiny muted" style="margin-top:-2px">Øverst i hvert kort står hele kontoen. Under den står de poster, kontoen er delt op i. Tryk for at se, hvad pengene gik til.</p>
-  ${feat('report') ? '<p class="center" style="margin:4px 0 0"><button class="btn link small" data-act="tab" data-tab="rapport">📊 Se månedsrapport ›</button></p>' : ''}
-  <div class="btns" style="flex-wrap:wrap"><button class="btn small soft" data-act="income-open">+ Penge ind</button>${feat('tools') ? '<button class="btn small soft" data-act="move-open">Flyt mellem konti</button>' : ''}${feat('recon') || feat('check') ? '<button class="btn small soft" data-act="recon-open">Afstem med banken</button>' : ''}</div>
-  ${boligSum().m ? `<div class="card" style="padding:12px 16px;cursor:pointer" data-act="edit-bolig"><div class="between"><b>🏠 Bolig</b><b>${kr(boligSum().m)}/md</b></div><div class="tiny muted" style="margin-top:3px">${boligSum().pct !== null ? boligSum().pct + ' % af indtægten · ' : ''}betales fra ${esc(envName('regninger'))} · tryk for at rette</div></div>` : ''}
-  <h2>${dreams.some(d => d.isBuffer || d.pot) ? 'Opsparing og drømme' : 'Drømme'}</h2>
-  <div class="card" style="padding:6px 16px 10px">${dreams.map(dr => { const pct = dr.target ? Math.min(100, dr.saved / dr.target * 100) : 0;
-    return `<div class="srow" data-act="tab" data-tab="droemme"><div class="between"><span>${dr.emoji} <b>${esc(dr.name || 'Drøm')}</b></span><span class="small muted">${dr.fixed ? kr(dr.saved) + ' sparet' : kr(dr.saved) + ' af ' + kr(dr.target)}</span></div><div class="bar thin"><i style="width:${pct}%"></i></div></div>`; }).join('')}</div>
-  ${S.invest.on ? `<div class="card" style="padding:6px 16px">${S.invest.list.filter(x => x.monthly > 0).map(x => `<div class="between" style="padding:8px 0"><span>📈 <b>${esc(x.name || 'Investering')}</b></span><span class="small muted">${kr(x.monthly)} om måneden</span></div>`).join('')}</div>` : ''}
-  <p class="center"><button class="btn link" data-act="tab" data-tab="historik">Se al historik ›</button><br><button class="btn link" data-act="edit-open">✏️ Ret budgettet</button></p>`;
+  <p class="tiny muted" style="margin-top:-2px">Den lille streg viser, hvor langt du er i måneden. Tryk for at se, hvad pengene gik til.</p>
+  ${dashCats(p.key)}
+  ${dashTrend()}
+  ${dashDreams()}
+  <div class="card" style="padding:4px 16px">
+    ${feat('bank') ? `<div class="between small" style="padding:10px 0;cursor:pointer" data-act="tab" data-tab="bank"><span>🏦 Dine konti i banken</span><span class="muted">›</span></div>` : ''}
+    ${feat('report') ? `<div class="between small" style="padding:10px 0;cursor:pointer;border-top:1px solid var(--line)" data-act="tab" data-tab="rapport"><span>📊 Månedsrapport</span><span class="muted">›</span></div>` : ''}
+    <div class="between small" style="padding:10px 0;cursor:pointer;border-top:1px solid var(--line)" data-act="tab" data-tab="historik"><span>🧾 Al historik</span><span class="muted">›</span></div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px"><button class="btn small soft" data-act="income-open">+ Penge ind</button>${feat('tools') ? '<button class="btn small soft" data-act="move-open">Flyt mellem konti</button>' : ''}${feat('recon') || feat('check') ? '<button class="btn small soft" data-act="recon-open">Afstem med banken</button>' : ''}<button class="btn small soft" data-act="edit-open">✏️ Ret budgettet</button></div>`;
 }
 function gapBanner(){
   const gap = Math.round(-totals().rest);
@@ -2875,6 +2956,7 @@ function vBankMain(){
   const s4 = part('S4').replace(/<h2>4\. Tjekliste[\s\S]*?<\/h2>/, '');
   const rc = vRecon(), ri = rc.indexOf('<h2>Påmindelser</h2>'), reminders = ri >= 0 ? rc.slice(ri).replace('<h2>Påmindelser</h2>', '<h2>Påmindelser om afstemning</h2>') : '';
   return `${back()}<h1>Bank</h1>${tip}
+  ${envelopesHtml()}
   ${full ? pre + s3 : ''}
   ${feat('recon') || feat('check') || full ? reconSummary() : ''}
   ${buffer() ? `<div class="card" style="padding:12px 16px;cursor:pointer" data-act="buf-open"><div class="between"><b>🛟 Buffer</b><span class="small">${kr(buffer().saved || 0)} af ${kr(buffer().target || 0)} ›</span></div><div class="bar thin" style="margin-top:6px"><i style="width:${Math.min(100, (buffer().saved || 0) / Math.max(1, buffer().target || 1) * 100)}%"></i></div><div class="tiny muted" style="margin-top:4px">${kr(buffer().monthly || 0)} om måneden · tryk for at rette</div>${bufferRecLine()}</div>` : ''}
@@ -3701,7 +3783,7 @@ const ACT = {
   'pay-save': el => savePay(el.dataset.id), 'pay-ask': el => openPayAsk(el.dataset.id), 'pay-extra': el => openPayExtra(el.dataset.id), 'pay-short': el => openPayShort(el.dataset.id),
   'pay-extra-to': el => payExtraTo(el.dataset.id, el.dataset.to), 'pay-short-save': el => savePayShort(el.dataset.mode), 'pay-remind-done': el => payRemindDone(el.dataset.id),
   'buf-target': el => { const b = buffer(); if (b){ b.target = +el.dataset.v; save(); if (el.closest('#sheet')){ const t = $('#bfT'), m = $('#bfM'), sv = $('#bfS'); const keepM = m ? m.value : null, keepS = sv ? sv.value : null; openBuffer(); if (keepM !== null) $('#bfM').value = keepM; if (keepS !== null) $('#bfS').value = keepS; } rerenderKeep(); toast(`Bufferens mål er nu ${kr(b.target)}.`); } },
-  'buf-open': openBuffer, 'buf-save': saveBuffer,
+  'buf-open': openBuffer, 'area-open': el => openArea(el.dataset.k), 'cat-open': el => openCat(el.dataset.t), 'cat-all': () => { UI.catAll = !UI.catAll; rerenderKeep(); }, 'buf-save': saveBuffer,
   'paybase-yes': el => { const i = S.income.find(x => x.id === el.dataset.id); if (i){ i.amount = +el.dataset.v; i.est = false; save(); rerenderKeep(); toast(`Grundbeløbet er nu ${kr(i.amount)}.`); } },
   'paybase-no': el => { S.snooze = S.snooze || {}; S.snooze['paybase:' + el.dataset.id + ':' + curPeriod().key] = 1; save(); rerenderKeep(); },
   'res-adjust': el => { const it = itemById(el.dataset.id), y = +el.dataset.y; if (!it || !y) return; const f = (FREQ[it.freq || 'm'] || FREQ.m).f; it.amount = Math.round(y / 12 / f); it.touched = true; save(); rerenderKeep(); toast(`${esc(itemFull(it))} er nu ${kr(y)} om året.`); },
@@ -4037,7 +4119,7 @@ function showTourStep(){
 }
 const TIPS = {
   bank: 'Øverst står, hvad der skal overføres hver måned. Nederst ligger opsætningen – den bruger du kun én gang.',
-  overblik: 'Her ser du alle konti og poster på én gang. Tryk på en post for at se præcis, hvad pengene gik til.',
+  overblik: 'Her ser du, hvordan måneden går, og hvad pengene bliver brugt til. Tryk på en post eller en farve for at se detaljerne.',
   rapport: 'Rapporten bliver bedre for hver måned. Efter 3 måneder viser den også, hvor budgettet kan justeres.',
   husstand: 'Del budgettet med den, du bor med. Lommepenge er altid private.'
 };
