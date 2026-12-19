@@ -1967,7 +1967,7 @@ function catRow(n, v, tot, mx){
 /* ---------- variabel løn ----------
    Budgettet bygger på det, man mindst får. Når lønnen er kommet, skriver man beløbet:
    mere = en bonus, man fordeler. Mindre = tag fra opsparingen og/eller brug lidt mindre denne måned. */
-const varyIncomes = () => activeIncome().filter(i => i.vary && (i.freq || 'm') === 'm' && (!twoAdults() || !i.person || i.person === myPerson()));
+const varyIncomes = () => activeIncome().filter(i => i.vary && (i.amount || 0) > 0 && (i.freq || 'm') === 'm' && (!twoAdults() || !i.person || i.person === myPerson()));
 const payRec = (id, pk = curPeriod().key) => ((S.payLog || {})[pk] || {})[id];
 function setPayRec(id, v, pk = curPeriod().key){ S.payLog = S.payLog || {}; S.payLog[pk] = S.payLog[pk] || {}; S.payLog[pk][id] = {...(S.payLog[pk][id] || {}), ...v}; }
 function payOpen(){ // det, der kræver noget fra brugeren i denne lønperiode
