@@ -2589,14 +2589,16 @@ function openEst(){
     <button class="btn mt" data-act="est-done">Færdig</button>`);
 }
 function vAccount(){
-  const a = ACC[UI.accId] || ACC.hverdag, s = accStatus(a.id), pk = curPeriod().key;
-  const list = S.entries.filter(e => e.p === pk && ((e.type === 'expense' && e.acc === a.id) || (e.type === 'income' && e.to === a.id) || (e.type === 'topup' && e.acc === a.id) || (e.type === 'move' && (e.to === a.id || e.from === a.id)))).sort((x, y) => y.ts - x.ts);
+  const a = ACC[UI.accId] || ACC.hverdag, pk = curPeriod().key, food = a.id === 'hverdag', s = food ? foodStatus() : accStatus(a.id);
+  // samme tal som kortet i Overblik: lommepenge og diverse har deres eget kort og tælles ikke med her
+  const ownIds = food ? new Set(activeItems().filter(it => it.kind === 'var' && (it.person || it.id === 'diverse') && accOf(it) === 'hverdag').map(it => it.id)) : new Set();
+  const list = S.entries.filter(e => e.p === pk && !(e.item && ownIds.has(e.item)) && ((e.type === 'expense' && e.acc === a.id) || (e.type === 'income' && e.to === a.id) || (e.type === 'topup' && e.acc === a.id) || (e.type === 'move' && (e.to === a.id || e.from === a.id)))).sort((x, y) => y.ts - x.ts);
   const by = {};
   list.filter(e => e.type === 'expense').forEach(e => { const l = entryLabel(e); (by[l.t] = by[l.t] || {ic: l.ic, sum: 0}).sum += e.amount; });
   const rows = Object.entries(by).sort((x, y) => y[1].sum - x[1].sum), max = rows.length ? rows[0][1].sum : 1;
   return `${backTo()}
   <h1>${a.icon} ${a.name}</h1>
-  <div class="card">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`)}</div>
+  <div class="card">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`, s)}</div>
   ${noteSummary(list.filter(e => e.type === 'expense'))}${rows.length ? `<h2>Hvad gik pengene til?</h2><div class="card">${rows.map(([n, v]) => `<div style="padding:6px 0"><div class="between small"><span>${v.ic} ${esc(n)}</span><b>${kr(v.sum)}</b></div><div class="bar thin"><i style="width:${Math.max(3, v.sum / max * 100)}%"></i></div></div>`).join('')}</div><h2>Alle registreringer</h2>` : ''}
   <div class="card">${list.length ? list.map(e => { const out = e.type === 'expense' || (e.type === 'move' && e.from === a.id); return entryLine(e, out, !out); }).join('')
     : '<p class="small muted" style="margin:0">Intet registreret på denne konto i perioden.</p>'}</div>`;
