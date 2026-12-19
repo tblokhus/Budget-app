@@ -2104,7 +2104,7 @@ function bufferRecs(){
   const t = totals(), exp = Object.entries(t.per).filter(([k]) => !['buffer', 'droemme', 'rejse', 'opsparing', 'invest'].includes(k)).reduce((a, [, v]) => a + v, 0);
   const r = v => Math.ceil(v / 1000) * 1000;
   if (t.prov > 0) return [{k: 'rec', v: r(exp + t.prov * 4), l: 'Anbefalet', why: 'én måneds udgifter + 4 måneder med kun grundløn'}, {k: 'safe', v: r(exp + t.prov * 12), l: 'Helt sikker', why: 'én måneds udgifter + et helt år uden provision'}];
-  return [{k: 'min', v: r(exp), l: 'Godt at starte med', why: 'én måneds udgifter'}, {k: 'rec', v: r(exp * 3), l: 'Solid', why: 'tre måneders udgifter – hvis du mister jobbet eller bliver syg'}];
+  return [{k: 'rec', v: r(exp), l: 'Anbefalet', why: 'én måneds udgifter – nok til en uventet regning'}];
 }
 function bufferRecHtml(){
   const b = buffer(); if (!b) return '';
