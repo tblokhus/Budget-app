@@ -1998,7 +1998,7 @@ const payRec = (id, pk = curPeriod().key) => ((S.payLog || {})[pk] || {})[id];
 const payTot = r => r ? (r.got || 0) + (r.extra || 0) : 0;
 function setPayRec(id, v, pk = curPeriod().key){ S.payLog = S.payLog || {}; S.payLog[pk] = S.payLog[pk] || {}; S.payLog[pk][id] = {...(S.payLog[pk][id] || {}), ...v}; }
 function payOpen(){ // det, der kræver noget fra brugeren i denne måned
-  const cp = curPeriod(), early = daysLeft(cp) <= 10, nk = nextPeriod().key;
+  const cp = curPeriod(), early = daysLeft(cp) <= 14, nk = nextPeriod().key;
   for (const i of varyIncomes()){ const r = payRec(i.id);
     if (!r || !(r.got > 0)){ if (early){ if (!(payRec(i.id, nk) || {}).got) return {i, kind: 'ask', key: nk, early: true}; continue; } return {i, r, kind: 'ask', key: cp.key}; }
     if (!r.done && payTot(r) - payNeed(i) >= 100) return {i, r, kind: 'extra', diff: Math.round(payTot(r) - payNeed(i))};
