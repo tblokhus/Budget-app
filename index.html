@@ -1611,7 +1611,7 @@ function vReview(){
   <h1>Holder budgettet?</h1>
   <div class="card ${ic === '✅' || ic === '🌱' || ic === '✍️' ? 'soft' : ic === '⚠️' ? 'amber' : 'warm'}"><div style="font-size:20px;font-weight:700;line-height:1.3">${ic} ${head}</div><p style="margin:6px 0 0">${line}</p>
     <p class="tiny muted" style="margin:8px 0 0">Dag ${D.day} af ${Math.round((D.p.end - D.p.start) / DAY)} · ${daysLeft(D.p)} dage til løn${D.quiet ? ' · ingen køb registreret de sidste dage – har du husket at skrive dem ind?' : ''}</p></div>
-  ${payCard()}${payStatus()}${adv.map(adviceCard).join('')}
+  ${payCard() || payDoneCard()}${payStatus()}${adv.map(adviceCard).join('')}
   <h2>Denne måned</h2>
   <div class="card" style="padding:4px 16px 10px">${bad.map(postLine).join('')}${good.length ? (bad.length ? `<details class="owed"><summary class="small" style="padding:10px 0;border-top:1px solid var(--line);cursor:pointer;list-style:none">🟢 ${good.length} ${good.length === 1 ? 'post er' : 'poster er'} på sporet ›</summary>${good.map(postLine).join('')}</details>` : good.map(postLine).join('')) : ''}
     <p class="tiny muted" style="margin:8px 0 0">Den lodrette streg viser, hvor langt du er i måneden. Er bjælken kortere, ligger du godt.</p></div>
@@ -2007,7 +2007,7 @@ function applyCut(plan){
   const now = Date.now(), pk = curPeriod().key;
   plan.groups.forEach(g => { let r = g.take; g.items.map(it => ({it, left: Math.max(0, postLeft(it).left)})).sort((a, b) => b.left - a.left).forEach(x => {
     const t = Math.min(r, x.left); if (t <= 0) return; r -= t;
-    S.entries.push({id: uid(), ts: now, p: pk, type: 'topup', item: x.it.id, acc: accOf(x.it), amount: -t, cut: 1, note: 'Lavere løn denne måned'}); }); });
+    S.entries.push({id: uid(), ts: now, p: pk, type: 'topup', item: x.it.id, acc: accOf(x.it), amount: -t, cut: 1, pay: 1, note: 'Lavere løn denne måned'}); }); });
 }
 function payCard(){
   const o = payOpen(); if (!o) return '';
@@ -2017,6 +2017,18 @@ function payCard(){
   if (o.kind === 'short') return `<div class="card amber banner"><span class="grow small">${nm[0].toUpperCase() + nm.slice(1)} gav ${kr(o.diff)} mindre end budgettet denne måned – vælg, hvordan du udligner det.</span><button class="btn small" data-act="pay-short" data-id="${o.i.id}">Vælg</button></div>`;
   const d = dreamById(o.r.from);
   return `<div class="card soft banner"><span class="grow small">🏦 Husk at overføre ${kr(o.r.remind)} fra ${esc(d ? d.name : 'opsparingen')} til ${esc(envName('forbrug'))}</span><button class="btn small" data-act="pay-remind-done" data-id="${o.i.id}">Det har jeg gjort</button></div>`;
+}
+function undoPay(id, pk = curPeriod().key){ // fortryd lønnen: alt, hvad den satte i gang, rulles tilbage
+  const r = payRec(id, pk); if (!r) return;
+  const d = r.from ? dreamById(r.from) : null; if (d && r.moved > 0) d.saved = (d.saved || 0) + r.moved;
+  const mine = e => e.p === pk && (e.pay || (e.type === 'topup' && e.cut) || (e.note === 'Ekstra løn' && (e.type === 'topup' || (e.type === 'income' && String(e.to).startsWith('dream:')))));
+  S.entries.filter(mine).forEach(e => { if (e.type === 'income') applyDreamDelta(e.to, -e.amount); });
+  S.entries = S.entries.filter(e => !mine(e));
+  delete S.payLog[pk][id]; closeSheet(); save(); rerenderKeep(); toast('Lønnen er fjernet. Du kan skrive den ind igen.');
+}
+function payDoneCard(){ // under "Holder budgettet?": den løn, der er skrevet ind – med mulighed for at fortryde
+  return varyIncomes().map(i => { const r = payRec(i.id); if (!r || !(r.got > 0)) return '';
+    return `<div class="card soft banner"><span class="grow small">💰 Lønnen denne måned: <b>${kr(payTot(r))}</b></span><button class="btn small ghost" data-act="pay-undo" data-id="${i.id}">Fortryd</button></div>`; }).join('');
 }
 function openPayAsk(id){
   const i = S.income.find(x => x.id === id); if (!i) return; const need = payNeed(i);
@@ -2031,7 +2043,7 @@ function savePay(id){
   if (!(got > 0)){ const f = $('#payGot'); if (f) f.focus(); return; }
   setPayRec(id, {got: Math.round(got)}); closeSheet();
   const diff = Math.round(payTot(payRec(id)) - payNeed(i));
-  if (Math.abs(diff) < 100){ setPayRec(id, {done: true}); save(); rerenderKeep(); toast('Lønnen passer med budgettet. 👍'); return; }
+  if (Math.abs(diff) < 100){ setPayRec(id, {done: true}); save(); rerenderKeep(); toast('Lønnen passer med budgettet. 👍', {label: 'Fortryd', fn: () => undoPay(id)}, 6000); return; }
   save(); rerenderKeep(); if (diff > 0) openPayExtra(id); else openPayShort(id);
 }
 function openPayExtra(id, amt){
@@ -2052,15 +2064,15 @@ function payExtraTo(id, to){
   const i = S.income.find(x => x.id === id), r = payRec(id); if (!i || !r) return;
   const single = UI.payAmt || 0; UI.payAmt = 0;
   let amt = single || Math.round(payTot(r) - payNeed(i)); const now = Date.now(), pk = curPeriod().key, put = [];
-  const toDream = (d, a) => { if (!d || a <= 0) return; S.entries.push({id: uid(), ts: now, p: pk, type: 'income', to: 'dream:' + d.id, amount: a, note: 'Ekstra løn'}); applyDreamDelta('dream:' + d.id, a); put.push(`${kr(a)} til ${d.name}`); };
+  const toDream = (d, a) => { if (!d || a <= 0) return; S.entries.push({id: uid(), ts: now, p: pk, type: 'income', to: 'dream:' + d.id, amount: a, note: 'Ekstra løn', pay: 1}); applyDreamDelta('dream:' + d.id, a); put.push(`${kr(a)} til ${d.name}`); };
   if (to === 'auto'){ const b = buffer();
     if (b && !bufferFull()){ const a = Math.min(amt, Math.round(b.target - (b.saved || 0))); toDream(b, a); amt -= a; }
     if (amt > 0) toDream(pot('opsparing') && pot('opsparing').on ? pot('opsparing') : (customPots()[0] || realDreams()[0] || b), amt);
     if (amt > 0 && !put.length) to = 'stay'; }
   else if (to.startsWith('dream:')) toDream(dreamById(to.slice(6)), amt);
-  else if (to.startsWith('lomme:')){ const it = itemById(to.slice(6)); if (it){ S.entries.push({id: uid(), ts: now, p: pk, type: 'topup', item: it.id, acc: accOf(it), amount: amt, note: 'Ekstra løn'}); put.push(`${kr(amt)} ekstra på ${itemFull(it)}`); } }
+  else if (to.startsWith('lomme:')){ const it = itemById(to.slice(6)); if (it){ S.entries.push({id: uid(), ts: now, p: pk, type: 'topup', item: it.id, acc: accOf(it), amount: amt, note: 'Ekstra løn', pay: 1}); put.push(`${kr(amt)} ekstra på ${itemFull(it)}`); } }
   if (!single) setPayRec(id, {done: true}); save(); closeSheet(); rerenderKeep();
-  toast(to === 'stay' ? 'Pengene bliver stående. 👍' : `${put.join(' og ')}. Husk overførslen i netbanken.`, null, 6000);
+  toast(to === 'stay' ? 'Pengene bliver stående. 👍' : `${put.join(' og ')}. Husk overførslen i netbanken.`, single ? null : {label: 'Fortryd', fn: () => undoPay(id)}, 7000);
 }
 function openPayShort(id){
   const i = S.income.find(x => x.id === id), r = payRec(id); if (!i || !r) return;
@@ -2086,7 +2098,7 @@ function savePayShort(mode){
   if (x > 0 && mode === 'done') d.saved = Math.max(0, (d.saved || 0) - x);
   setPayRec(P.id, {done: true, from: d ? d.id : null, moved: mode === 'done' ? x : 0, remind: mode === 'remind' ? x : 0, cut: pl.groups.reduce((a, g) => a + g.take, 0)});
   save(); closeSheet(); rerenderKeep();
-  toast(x > 0 ? (mode === 'done' ? `${kr(x)} taget fra ${esc(d.name)}.` : 'Appen minder dig om overførslen på forsiden.') + (pl.groups.length ? ' Resten klares ved at bruge lidt mindre.' : '') : 'Posterne er gjort lidt mindre denne måned.', null, 6000);
+  toast(x > 0 ? (mode === 'done' ? `${kr(x)} taget fra ${esc(d.name)}.` : 'Appen minder dig om overførslen på forsiden.') + (pl.groups.length ? ' Resten klares ved at bruge lidt mindre.' : '') : 'Posterne er gjort lidt mindre denne måned.', {label: 'Fortryd', fn: () => undoPay(P.id)}, 7000);
 }
 function payRemindDone(id){
   const r = payRec(id); if (!r) return; const d = dreamById(r.from);
@@ -3795,7 +3807,7 @@ const ACT = {
   'item-est': el => { const it = itemById(el.dataset.id), t = TEMPLATE.find(x => x.id === it.id); if (t){ it.amount = t.amount; it.freq = t.freq; } it.touched = false; if (it.id === 'mad' || it.id === 'husholdning') applyHousehold(); save(); rerenderKeep(); refreshAvail(); },
   prev: () => { hideToast(); if (S.step > 0){ S.step--; save(); render(); } else if (UI.edit) actEditDone(); },
   'edit-bolig': () => { UI.edit = true; UI.screen = 'wizard'; const k = steps().indexOf('bolig'); S.step = k >= 0 ? k : 0; render(); window.scrollTo(0, 0); },
-  'pay-save': el => savePay(el.dataset.id), 'pay-ask': el => openPayAsk(el.dataset.id), 'pay-extra': el => openPayExtra(el.dataset.id), 'pay-short': el => openPayShort(el.dataset.id),
+  'pay-undo': el => { if (confirm('Fjerne lønnen og det, appen gjorde bagefter? Du kan skrive den ind igen.')) undoPay(el.dataset.id); }, 'pay-save': el => savePay(el.dataset.id), 'pay-ask': el => openPayAsk(el.dataset.id), 'pay-extra': el => openPayExtra(el.dataset.id), 'pay-short': el => openPayShort(el.dataset.id),
   'pay-extra-to': el => payExtraTo(el.dataset.id, el.dataset.to), 'pay-short-save': el => savePayShort(el.dataset.mode), 'pay-remind-done': el => payRemindDone(el.dataset.id),
   'buf-target': el => { const b = buffer(); if (b){ b.target = +el.dataset.v; save(); if (el.closest('#sheet')){ const t = $('#bfT'), m = $('#bfM'), sv = $('#bfS'); const keepM = m ? m.value : null, keepS = sv ? sv.value : null; openBuffer(); if (keepM !== null) $('#bfM').value = keepM; if (keepS !== null) $('#bfS').value = keepS; } rerenderKeep(); toast(`Bufferens mål er nu ${kr(b.target)}.`); } },
   'buf-open': openBuffer, 'area-open': el => openArea(el.dataset.k), 'cat-open': el => openCat(el.dataset.t), 'cat-all': () => { UI.catAll = !UI.catAll; rerenderKeep(); }, 'buf-save': saveBuffer,
