@@ -2941,7 +2941,7 @@ function vMore(){
   ${twoAdults() && !S.sync ? `<button class="card soft between" style="width:100%;cursor:pointer;border:0;font:inherit;color:inherit;text-align:left" data-act="tab" data-tab="husstand"><span>👥 <b>Del budgettet med ${S.household.partnerName ? esc(S.household.partnerName) : 'din partner'}</b><span class="tiny muted" style="display:block">Så har I det samme budget på begge telefoner</span></span><b>›</b></button>` : ''}
   <h2 style="margin-top:14px">Budget</h2>
   <div class="card">
-    <div class="li" data-act="new-month"><div class="ic">💰</div><div class="grow">Lønnen er kommet<div class="tiny muted">Start en ny budgetmåned i dag, hvis lønnen kommer tidligt</div></div>›</div>
+    ${earlyUndo() ? `<div class="li" data-act="new-month-undo"><div class="ic">↩️</div><div class="grow">Fortryd den nye måned<div class="tiny muted">Gå tilbage til måneden før – lønnen var ikke kommet</div></div>›</div>` : `<div class="li" data-act="new-month"><div class="ic">📅</div><div class="grow">Start ny måned i dag<div class="tiny muted">Hvis lønnen kommer før lønningsdag, f.eks. før jul</div></div>›</div>`}
     <div class="li" data-act="tab" data-tab="holder"><div class="ic">🔎</div><div class="grow">Holder budgettet?<div class="tiny muted">Budget mod forbrug – og råd til, hvor der er luft</div></div>›</div>
     <div class="li" data-act="edit-open"><div class="ic">✏️</div><div class="grow">Ret budgettet<div class="tiny muted">Indtægter, poster, konti og drømme</div></div>›</div>
     ${feat('bank') || feat('recon') || feat('check') ? `<div class="li" data-act="tab" data-tab="bank"><div class="ic">🏦</div><div class="grow">Bank${transferChanges().length ? ' <span class="pill warn">ret overførsler</span>' : reconDue().length ? ' <span class="pill warn">afstem</span>' : ''}<div class="tiny muted">${feat('bank') ? 'Hvad der skal overføres – og passer det med banken?' : 'Passer det med banken?'}</div></div>›</div>` : ''}
@@ -3540,7 +3540,8 @@ function openClose(oldKey, curKey){
     ${(() => { const rl = activeItems().filter(isRoll).map(it => ({it, c: rollCarry(it)})).filter(x => x.c); return rl.length ? `<div class="card soft"><p class="small" style="margin:0"><b>Bliver stående:</b> ${rl.map(x => `${esc(itemFull(x.it))} ${x.c < 0 ? '−' + kr(-x.c) : kr(x.c)}`).join(' · ')}</p><p class="tiny muted" style="margin:4px 0 0">Det lægges oven i næste måned. Du kan altid selv flytte det til opsparing.</p></div>` : ''; })()}
     <h2>Hvad skal der ske med det, der er tilbage?</h2>
     ${rows || '<div class="card soft"><p class="small" style="margin:0">Det gik præcis op. Flot.</p></div>'}
-    <button class="btn mt" data-act="close-period" data-old="${oldKey}" data-cur="${curKey}">Start den nye periode</button>`, true);
+    <button class="btn mt" data-act="close-period" data-old="${oldKey}" data-cur="${curKey}">Start den nye periode</button>
+    ${earlyUndo() ? '<button class="btn ghost mt" data-act="new-month-undo">Fortryd – lønnen er ikke kommet endnu</button>' : ''}`, true);
 }
 function closePeriod(oldKey, curKey){
   const carry = S.carry[curKey] = S.carry[curKey] || {};
@@ -3573,6 +3574,7 @@ function closePeriod(oldKey, curKey){
   if (toDreams > 0) parts.push(`${kr(toDreams)} er lagt i dine drømme – husk at flytte dem i banken.`);
   if (planned > 0) parts.push(`Månedens opsparing (${kr(planned)}) er lagt i krukkerne.`);
   toast(parts.join(' '), null, 8000);
+  const vi = varyIncomes()[0]; if (vi && !(payRec(vi.id) || {}).got) setTimeout(() => openPayAsk(vi.id), 700);
 }
 
 /* ======================= BACKUP ======================= */
@@ -3935,7 +3937,7 @@ const ACT = {
   'hh-copy': () => copyText(S.sync.code),
   'tour-next': () => { UI.tourI++; showTourStep(); }, 'tour-skip': endTour, 'tour-again': () => { S.tour = 'pending'; save(); startTour(); },
   'tip-ok': el => { S.tips = {...(S.tips || {}), [el.dataset.k]: true}; save(); rerenderKeep(); },
-  'new-month': newMonth, 'new-month-go': newMonthGo,
+  'new-month': newMonth, 'new-month-go': newMonthGo, 'new-month-undo': undoNewMonth,
   'hh-join-open': () => openJoin(), 'hh-join-name': el => joinAskName(el.dataset.p), 'hh-newcode': () => { if (S.sync && S.sync.owner) syncNewCode(); },
   'hh-fetch-back': () => { const J = UI.join; if (J) openJoin(J.code); }, 'hh-invite': shareInvite,
   'split-edit': () => openSheet(`${splitCard()}<button class="btn mt" data-act="split-done">Færdig</button>`),
@@ -4321,16 +4323,34 @@ function newMonth(){
   const p = curPeriod(), today = sod(new Date());
   if (S.sync && !S.sync.owner) return toast(`Det er ${esc(personName(S.sync.me === 'a1' ? 'a2' : 'a1'))}, der starter en ny budgetmåned. Du får den automatisk.`);
   if (+today === +p.start) return toast('Den nye budgetmåned er allerede startet i dag.');
-  openSheet(`<div class="sh"><span class="ic">💰</span><div><b>Er lønnen kommet?</b><div class="small muted">Nu: ${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage tilbage</div></div></div>
-    <p class="small" style="margin:12px 0">Kommer lønnen tidligere end normalt – f.eks. før en weekend eller jul – kan du starte den nye budgetmåned i dag. Den gamle måned afsluttes nu, og du får månedsrapporten.</p>
+  openSheet(`<div class="sh"><span class="ic">📅</span><div><b>Start ny måned i dag?</b><div class="small muted">Nu: ${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage tilbage</div></div></div>
+    <p class="small" style="margin:12px 0">Kun hvis lønnen <b>allerede er kommet</b> på kontoen – f.eks. før en weekend eller jul – kan du starte den nye budgetmåned i dag. Den gamle måned afsluttes nu, og du får månedsrapporten.</p>
     <p class="tiny muted">Den nye måned løber til lønningsdagen efter næste. Køb, du har skrevet i dag, flytter med over.</p>
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Nej, ikke endnu</button><button class="btn" data-act="new-month-go">Start ny måned i dag</button></div>`);
 }
 function newMonthGo(){
   const old = curPeriod().key, today = sod(new Date());
+  try { localStorage.setItem(STORE_KEY + '.undoMonth', JSON.stringify({t: Date.now(), key: iso(today), s: JSON.stringify(S)})); } catch (e) {}
   S.payStarts = [...(S.payStarts || []).filter(x => fromIso(x) > fromIso(old) || x === iso(today)), iso(today)].filter((v, i, a) => a.indexOf(v) === i);
   const nk = curPeriod().key; S.entries.forEach(e => { if (e.p === old && e.ts >= +today){ e.p = nk; e.mt = Date.now(); } });
   save(); closeSheet(); render(); checkRollover();
+}
+function earlyUndo(){ // fortryd "start ny måned i dag", også efter at den gamle måned er afsluttet
+  let snap = null; try { snap = JSON.parse(localStorage.getItem(STORE_KEY + '.undoMonth') || 'null'); } catch (e) {}
+  if (snap && Date.now() - snap.t < 3 * DAY && (S.payStarts || []).includes(snap.key)) return snap;
+  // startet før der var en fortryd-kopi: kan fortrydes, så længe den gamle måned ikke er afsluttet
+  const k = curPeriod().key; if ((S.payStarts || []).includes(k) && S.lastPeriod && S.lastPeriod !== k && Date.now() - fromIso(k).getTime() < 3 * DAY) return {simple: true, key: k};
+  return null;
+}
+function undoNewMonth(){
+  const snap = earlyUndo(); if (!snap) return;
+  if (snap.simple){ S.payStarts = S.payStarts.filter(x => x !== snap.key); S.entries.forEach(e => { if (e.p === snap.key) e.p = periodFor(new Date(e.ts)).key; });
+    save(); closeSheet(); UI.tab = 'hjem'; render(); toast('Fortrudt. Du er tilbage i den gamle måned.'); return; }
+  const old = JSON.parse(snap.s), known = new Set(old.entries.map(e => e.id));
+  const added = S.entries.filter(e => !known.has(e.id)); // køb skrevet ind efter – de beholdes
+  S = migrate(old); S.entries.push(...added); S.entries.forEach(e => { if (e.ts >= snap.t - DAY) e.p = periodFor(new Date(e.ts)).key; });
+  try { localStorage.removeItem(STORE_KEY + '.undoMonth'); } catch (e) {}
+  save(); closeSheet(); UI.tab = 'hjem'; render(); toast('Fortrudt. Du er tilbage i den gamle måned.');
 }
 function syncLeave(){
   askConfirm('Stop med at dele budgettet på denne telefon? Tallene bliver liggende her, men opdateres ikke længere.', 'Stop deling', () => { S.sync = null; save(true); rerenderKeep(); toast('Delingen er stoppet på denne telefon.'); });
