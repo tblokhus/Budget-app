@@ -1438,7 +1438,7 @@ function openBalances(){
   openSheet(`<h3>Hvad står der på dine konti nu?</h3>
     <p class="small muted">Skriv saldoen fra bankappen. Appen bruger tallene som udgangspunkt – så passer den med banken fra start. Spring de konti over, du ikke kender.</p>
     <p class="tiny muted" style="margin-top:-4px">💡 Tryk længe på beløbet i bankappen → <i>Kopiér</i>, og sæt det ind her.</p>
-    ${salaryOnForbrug() ? '' : `<label class="f">🏠 Lønkonto <span class="tiny muted">${lk ? `(sidst ${kr(lk.bal)}, ${fmtDate(new Date(lk.ts))})` : '(her lander lønnen)'}</span></label>
+    ${salaryHint()}${salaryOnForbrug() ? '' : `<label class="f">🏠 Lønkonto <span class="tiny muted">${lk ? `(sidst ${kr(lk.bal)}, ${fmtDate(new Date(lk.ts))})` : '(her lander lønnen)'}</span></label>
     <input data-bal="lonkonto" inputmode="decimal" placeholder="Saldo i banken">`}
     ${defs.map(b => { const v = val(b); return `<label class="f">${b.icon} ${esc(b.name)} <span class="tiny muted">${v !== '' ? `(appen regner med ${kr(v)})` : ''}</span></label><input data-bal="${b.key}" inputmode="decimal" placeholder="Saldo i banken">`; }).join('')}
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="bal-save">Gem saldi</button></div>`, true);
@@ -1456,12 +1456,12 @@ function saveBalances(){
       const carry = S.carry[cur] = S.carry[cur] || {}, lefts = ids.map(id => Math.max(0, accStatus(id, cur).left)), sum = lefts.reduce((x, y) => x + y, 0);
       let rest = Math.round(diff); ids.forEach((id, j) => { const part = j === ids.length - 1 ? rest : Math.round(diff * (sum > 0 ? lefts[j] / sum : 1 / ids.length)); rest -= part; carry[id] = (carry[id] || 0) + part; });
     } else if (b.type === 'save' && b.key !== 'invest'){
-      const ds = b.pots.map(d => dreamById(d.id)).filter(Boolean), target = v - bankReserve(b).left - potOwedOn(b), tot = ds.reduce((x, d) => x + (d.saved || 0), 0);
+      const ds = b.pots.map(d => dreamById(d.id)).filter(Boolean), target = v - bankReserve(b).left - potOwedOn(b) - trAdj(b.key), tot = ds.reduce((x, d) => x + (d.saved || 0), 0);
       S.envAdj = S.envAdj || {};
       if (ds.length){ delete S.envAdj[k]; const t2 = Math.max(0, target); if (tot > 0) ds.forEach(d => d.saved = Math.round((d.saved || 0) / tot * t2)); else ds[0].saved = t2; if (target < 0) S.envAdj[k] = target; }
       else S.envAdj[k] = target;
     } else {
-      S.reconBank[k] = {bal: v, ts: now};
+      S.reconBank[k] = {bal: v - trAdj(k), ts: now};
       if (ACC[k]) S.billStart[k] = v;
     }
     S.reconLast[k] = now;
@@ -1994,19 +1994,104 @@ function catRow(n, v, tot, mx){
    mere = en bonus, man fordeler. Mindre = tag fra opsparingen og/eller brug lidt mindre denne måned. */
 const payNeed = i => { const t = totals(), vs = activeIncome().filter(x => x.vary && (x.amount || 0) > 0); const tot = vs.reduce((a, x) => a + x.amount, 0) || 1; return Math.round((i.amount || 0) + (t.prov || 0) * (i.amount || 0) / tot); };
 const varyIncomes = () => activeIncome().filter(i => i.vary && payNeed(i) > 0 && (i.freq || 'm') === 'm' && (!twoAdults() || !i.person || i.person === myPerson()));
+/* den løn, der kan skrives ind: den, der svinger – ellers den største faste løn */
+function payIncomes(){ const v = varyIncomes(); if (v.length) return v; const l = activeIncome().filter(i => (i.freq || 'm') === 'm' && (i.amount || 0) > 0 && (!twoAdults() || i.person === myPerson())).sort((a, b) => b.amount - a.amount); return l.slice(0, 1); }
 const payRec = (id, pk = curPeriod().key) => ((S.payLog || {})[pk] || {})[id];
 const payTot = r => r ? (r.got || 0) + (r.extra || 0) : 0;
 function setPayRec(id, v, pk = curPeriod().key){ S.payLog = S.payLog || {}; S.payLog[pk] = S.payLog[pk] || {}; S.payLog[pk][id] = {...(S.payLog[pk][id] || {}), ...v}; }
+/* ---------- lønplan ----------
+   Når lønnen er skrevet ind, viser appen, hvad der skal overføres, hvad der bliver stående, og om der er over- eller underskud. */
+const payFirst = i => { const f = payIncomes()[0]; return !!f && f.id === i.id; };
+const payDiff = (i, r) => Math.round(payTot(r) - payNeed(i) + (r && r.plan && !twoAdults() && payFirst(i) ? totals().rest : 0));
+const payLeft = (i, r) => payDiff(i, r) + (r.moved || 0) - (r.out || 0);
+function planTransfers(){
+  if (!twoAdults()) return transferList().map(t => ({...t, name: `Til ${t.name}`}));
+  const me = myPerson();
+  return [...standingOrders().filter(t => t.k === 'in:' + me || t.k === 'in:joint').map(t => ({...t, name: `Til ${envName(HUB)}`})),
+    ...(S.privAcc || []).filter(a => a.owner === me && a.monthly > 0).map(a => ({k: 'pv:' + a.id, name: `Til ${a.name}`, amount: Math.round(a.monthly)}))];
+}
+const trAutoSet = () => (S.trAuto || {})[myPerson()];
+const trAuto = t => trAutoSet() === true || (trAutoSet() !== false && !!(S.checklist || {})['overf:' + t.k]); // en fast overførsel, der allerede er sat op i banken
+const planTodo = (i, r) => r && r.plan && payFirst(i) ? planTransfers().filter(t => !trAuto(t) && !(r.tr || {})[t.k]) : [];
+const planOpen = (i, r) => !!(r && r.plan && r.got > 0 && (planTodo(i, r).length || (!r.done && Math.abs(payLeft(i, r)) >= 100)));
+/* afstemning: overførsler, der mangler (eller er lavet før måneden starter), og over-/underskud, der står på lønkontoen */
+function trAdj(k){
+  if (twoAdults()) return 0; const i = payIncomes()[0]; if (!i) return 0;
+  const r = payRec(i.id), n = payRec(i.id, nextPeriod().key); let v = 0;
+  // opsparingens månedlige beløb lægges først i, når den gamle måned er afsluttet
+  if (!isSaveBank(k) || S.lastPeriod === curPeriod().key) planTodo(i, r).filter(t => t.k === k).forEach(t => { v -= t.amount; });
+  if (n && n.plan) planTransfers().filter(t => t.k === k && (n.tr || {})[t.k]).forEach(t => { v += t.amount; });
+  return v;
+}
+function payOnAccount(){ // det, lønkontoen står med ud over månedens poster
+  const nk = nextPeriod().key; let v = totals().rest;
+  payIncomes().forEach(i => { const r = payRec(i.id), n = payRec(i.id, nk);
+    if (r && r.plan && r.got > 0){ v += payTot(r) - payNeed(i) + (r.moved || 0) - (r.out || 0); v += planTodo(i, r).reduce((x, t) => x + t.amount, 0); }
+    if (n && n.plan && n.got > 0) v += payTot(n) + (n.moved || 0) - (n.out || 0) - planTransfers().filter(t => (n.tr || {})[t.k]).reduce((x, t) => x + t.amount, 0); });
+  return Math.round(v);
+}
+function payAccountNote(){ // "heraf X skal overføres"
+  const i = payIncomes()[0]; if (!i) return ''; const n = payRec(i.id, nextPeriod().key), t = planTodo(i, payRec(i.id)).reduce((x, y) => x + y.amount, 0);
+  if (n && n.plan && n.got > 0) return `heraf ${kr(Math.max(0, payTot(n) + (n.moved || 0) - (n.out || 0) - planTransfers().filter(x => (n.tr || {})[x.k]).reduce((x, y) => x + y.amount, 0)))} til ${periodName(nextPeriod())}`;
+  return t > 0 ? `heraf ${kr(t)} til overførsel` : '';
+}
+function planCard(i, r, key){
+  const early = key !== curPeriod().key, n = planTodo(i, r).length, left = r.done ? 0 : payLeft(i, r);
+  const a = [n ? `${n} ${n === 1 ? 'overførsel' : 'overførsler'} mangler` : '', left >= 100 ? `${kr(left)} i overskud` : left <= -100 ? `der mangler ${kr(-left)}` : ''].filter(Boolean).join(' · ');
+  return `<div class="card ${left <= -100 ? 'amber' : 'soft'} banner"><span class="grow small">💰 <b>${early ? `Lønnen til ${periodName(nextPeriod())}` : 'Din lønplan'}</b><br>${a}</span><button class="btn small" data-act="plan-pay" data-id="${i.id}" data-key="${key}">Se planen</button></div>`;
+}
+function openPayPlan(id, key){
+  const i = S.income.find(x => x.id === id), cur = curPeriod().key; key = key || cur; const r = payRec(id, key); if (!i || !r || !(r.got > 0)) return;
+  const early = key !== cur, first = payFirst(i), tl = first ? planTransfers() : [], tr = r.tr || {}, todo = planTodo(i, r), diff = payDiff(i, r), left = payLeft(i, r);
+  const src = salaryOnForbrug() ? envName('forbrug') : twoAdults() ? 'din lønkonto' : 'Lønkonto';
+  const other = !first ? 0 : Math.round(twoAdults() ? ((S.split || {}).mode === 'joint' ? activeIncome().filter(x => x.id !== id && x.person) : activeIncome().filter(x => x.id !== id && x.person === i.person)).reduce((a, x) => a + monthly(x), 0)
+    : activeIncome().filter(x => x.id !== id).reduce((a, x) => a + (x.vary ? payNeed(x) : monthly(x)), 0));
+  const sum = tl.reduce((a, t) => a + t.amount, 0), stay = Math.round(payTot(r) + other - sum - diff), res = salaryOnForbrug() ? Math.min(stay, Math.round(reserveItems().filter(x => itemBank(x) === 'forbrug').reduce((a, x) => a + monthly(x), 0))) : 0;
+  const row = (l, v, st = '') => `<div class="between small" style="padding:9px 0;border-top:1px solid var(--line);gap:10px;${st}"><span>${l}</span><span style="white-space:nowrap">${v}</span></div>`;
+  const d = savePot(), can = d ? Math.min(-left, Math.round(d.saved || 0)) : 0;
+  const result = r.done && left < 100 && left > -100 ? `<div class="card soft"><b>✅ ${r.out > 0 ? `${kr(r.out)} er fordelt. ` : ''}Det går op.</b></div>`
+    : r.done && left >= 100 ? `<div class="card soft"><b>${kr(left)} bliver stående på ${esc(src)}.</b></div>`
+    : r.done ? `<div class="card soft small"><b>${kr(-left)}</b> klares ved ${r.remind > 0 ? 'overførslen, appen minder dig om på forsiden' : 'at bruge lidt mindre denne måned'}.</div>`
+    : left >= 100 ? `<div class="card soft"><b style="font-size:18px">🎉 ${kr(left)} i overskud</b><p class="small" style="margin:4px 0 10px">Giv dem et formål, så de ikke forsvinder i hverdagen.</p><button class="btn" data-act="pay-extra" data-id="${id}" data-key="${key}">Fordel overskuddet</button></div>`
+    : left <= -100 ? `<div class="card amber"><b style="font-size:18px">Der mangler ${kr(-left)}</b><p class="small" style="margin:4px 0 10px">${can > 0 ? `Overfør ${kr(can)} fra ${esc(d.name)} til ${esc(src)}.${can < -left ? ` De sidste ${kr(-left - can)} skal findes ved at bruge lidt mindre.` : ''}` : 'Der er ingen opsparing at tage fra, så det klares ved at bruge lidt mindre.'}${early && can <= 0 ? ` Det vælger du, når ${periodName(nextPeriod())} starter.` : ''}</p>
+      ${early ? (can > 0 ? `<button class="btn" data-act="plan-cover" data-id="${id}" data-key="${key}">Jeg har overført ${kr(can)}</button>` : '') : `<button class="btn" data-act="pay-short" data-id="${id}">Vælg, hvordan du udligner det</button>`}</div>`
+    : `<div class="card soft"><b>✅ Det går lige op.</b></div>`;
+  openSheet(`<h3>💰 Lønplan for ${periodName(periodFor(fromIso(key)))}</h3>
+    ${tl.length ? `<p class="small muted" style="margin-top:0">${todo.length ? 'Lav overførslerne i netbanken, og sæt hak, når de er gjort.' : tl.every(trAuto) ? 'Banken laver overførslerne af sig selv.' : 'Alle overførsler er på plads.'}</p>` : ''}
+    <div class="card" style="padding:4px 14px"><div class="between" style="padding:9px 0"><b>${first && other > 0 ? 'Løn' : 'Løn ind'}</b><b>${kr(payTot(r))}</b></div>
+      ${other > 0 ? row('Andre indtægter <span class="tiny muted">(budget)</span>', kr(other)) : ''}
+      ${tl.map(t => { const au = trAuto(t), on = au || tr[t.k]; return `<label class="between small" style="padding:9px 0;border-top:1px solid var(--line);gap:10px;cursor:pointer"><span class="row" style="gap:10px;align-items:center;min-width:0"><input type="checkbox" data-ch="plan-tr" data-id="${id}" data-key="${key}" data-k="${esc(t.k)}" ${on ? 'checked' : ''} ${au ? 'disabled' : ''} style="appearance:auto;-webkit-appearance:checkbox;accent-color:var(--accent);width:22px;height:22px;padding:0;flex:none;margin:0"><span>${esc(t.name)}${au ? '<span class="tiny muted" style="display:block">fast overførsel</span>' : ''}</span></span><span style="white-space:nowrap">−${kr(t.amount)}</span></label>`; }).join('')}
+      ${res > 4 ? row(`🗓️ Bliver stående: Sat til side`, '−' + kr(res)) : ''}${stay - res > 4 ? row(twoAdults() ? '👛 Bliver hos dig' : `🛒 Bliver stående: mad og det daglige`, '−' + kr(stay - res)) : ''}
+      ${first ? row(`<b>${diff >= 0 ? 'Overskud' : 'Underskud'}</b>`, `<b style="${diff < 0 ? 'color:var(--warm)' : 'color:var(--accent-d)'}">${diff < 0 ? '−' : ''}${kr(Math.abs(diff))}</b>`) : ''}</div>
+    ${result}
+    <div class="btns" style="flex-wrap:wrap">${todo.length > 1 ? `<button class="btn soft" data-act="plan-all" data-id="${id}" data-key="${key}">Alle er overført</button>` : ''}<button class="btn ghost" data-act="sheet-close">Luk</button></div>
+    ${tl.length ? `<p class="tiny muted" style="margin:10px 0 0"><button class="btn link tiny" style="padding:0" data-act="plan-auto" data-id="${id}" data-key="${key}">${tl.every(trAuto) ? 'Jeg overfører selv hver måned' : 'Banken gør det automatisk hver måned'}</button></p>` : ''}`);
+}
+function planTick(id, key, ks, on){ const r = payRec(id, key); if (!r) return; const tr = {...(r.tr || {})}; ks.forEach(k => { if (on) tr[k] = 1; else delete tr[k]; }); setPayRec(id, {tr}, key); save(); openPayPlan(id, key); rerenderKeep(); }
+function planCover(id, key){ // underskud til næste måned dækkes af bufferen med det samme
+  const i = S.income.find(x => x.id === id), r = payRec(id, key), d = savePot(); if (!i || !r || !d) return;
+  const x = Math.min(-payLeft(i, r), Math.round(d.saved || 0)); if (!(x > 0)) return;
+  d.saved = (d.saved || 0) - x; setPayRec(id, {from: d.id, moved: (r.moved || 0) + x}, key);
+  if (Math.abs(payLeft(i, payRec(id, key))) < 100) setPayRec(id, {done: true}, key);
+  save(); openPayPlan(id, key); rerenderKeep(); toast(`${kr(x)} taget fra ${esc(d.name)}.`);
+}
+function salaryHint(){ // saldoen skrives ind, før lønnen er: så ville lønnen ligne penge til det daglige
+  if (!salaryOnForbrug()) return ''; const i = payIncomes()[0]; if (!i) return ''; const early = daysLeft(curPeriod()) <= 14, key = early ? nextPeriod().key : curPeriod().key;
+  if ((payRec(i.id, key) || {}).got > 0) return '';
+  return `<div class="card amber small"><b>Er lønnen til ${periodName(periodFor(fromIso(key)))} gået ind?</b><p style="margin:4px 0 8px">Så skriv den ind først. Ellers tror appen, at den er til det daglige.</p><button class="btn small" data-act="pay-ask" data-id="${i.id}" data-key="${key}">Skriv lønnen ind</button></div>`;
+}
 function payOpen(){ // det, der kræver noget fra brugeren i denne måned
   const cp = curPeriod(), early = daysLeft(cp) <= 14, nk = nextPeriod().key;
-  for (const i of varyIncomes()){ const r = payRec(i.id);
+  for (const i of payIncomes()){ const r = payRec(i.id), rn = payRec(i.id, nk);
+    if (planOpen(i, r)) return {i, r, kind: 'plan', key: cp.key}; if (planOpen(i, rn)) return {i, r: rn, kind: 'plan', key: nk, early: true};
+    if (!i.vary && !(r && r.got > 0)) continue;
     if (!r || !(r.got > 0)){ if (early){ if (!(payRec(i.id, nk) || {}).got) return {i, kind: 'ask', key: nk, early: true}; continue; } return {i, r, kind: 'ask', key: cp.key}; }
+    if (r.remind > 0) return {i, r, kind: 'remind'}; if (r.plan) continue;
     if (!r.done && payTot(r) - payNeed(i) >= 100) return {i, r, kind: 'extra', diff: Math.round(payTot(r) - payNeed(i))};
-    if (!r.done && payNeed(i) - payTot(r) >= 100) return {i, r, kind: 'short', diff: Math.round(payNeed(i) - payTot(r))};
-    if (r.remind > 0) return {i, r, kind: 'remind'}; }
+    if (!r.done && payNeed(i) - payTot(r) >= 100) return {i, r, kind: 'short', diff: Math.round(payNeed(i) - payTot(r))}; }
   return null;
 }
-const payShortOpen = () => varyIncomes().reduce((x, i) => { const r = payRec(i.id); return x + (r && r.got > 0 && !r.done && payNeed(i) - payTot(r) >= 100 ? payNeed(i) - payTot(r) : 0); }, 0);
+const payShortOpen = () => payIncomes().reduce((x, i) => { const r = payRec(i.id); return x + (r && r.got > 0 && !r.done && -payLeft(i, r) >= 100 ? -payLeft(i, r) : 0); }, 0);
 function savePot(){ // hvor man kan tage fra: bufferen først, ellers den opsparing med flest penge
   const b = buffer(); if (b && (b.saved || 0) > 0) return b;
   return S.dreams.filter(d => (d.saved || 0) > 0).sort((a, b2) => (b2.saved || 0) - (a.saved || 0))[0] || null;
@@ -2035,23 +2120,24 @@ function payCard(){
   const o = payOpen(); if (!o) return '';
   const nm = o.i.name === 'Løn efter skat' ? 'lønnen' : esc(o.i.name.toLowerCase());
   if (o.kind === 'ask') return `<div class="card soft banner"><span class="grow small">💰 ${o.early ? `Lønnen til ${periodName(nextPeriod())} – skriv den, når lønsedlen kommer` : `Er ${nm} kommet?`}</span><button class="btn small" data-act="pay-ask" data-id="${o.i.id}" data-key="${o.key}">Skriv beløb</button></div>`;
+  if (o.kind === 'plan') return planCard(o.i, o.r, o.key);
   if (o.kind === 'extra') return `<div class="card soft banner"><span class="grow small">🎉 Du fik ${kr(o.diff)} mere end budgettet denne måned</span><button class="btn small" data-act="pay-extra" data-id="${o.i.id}">Fordel</button></div>`;
   if (o.kind === 'short') return `<div class="card amber banner"><span class="grow small">${nm[0].toUpperCase() + nm.slice(1)} gav ${kr(o.diff)} mindre end budgettet denne måned – vælg, hvordan du udligner det.</span><button class="btn small" data-act="pay-short" data-id="${o.i.id}">Vælg</button></div>`;
   const d = dreamById(o.r.from);
   return `<div class="card soft banner"><span class="grow small">🏦 Husk at overføre ${kr(o.r.remind)} fra ${esc(d ? d.name : 'opsparingen')} til ${esc(envName('forbrug'))}</span><button class="btn small" data-act="pay-remind-done" data-id="${o.i.id}">Det har jeg gjort</button></div>`;
 }
-function undoPay(id, pk = curPeriod().key){ // fortryd lønnen: alt, hvad den satte i gang, rulles tilbage
+function undoPay(id, pk = curPeriod().key, quiet){ // fortryd lønnen: alt, hvad den satte i gang, rulles tilbage
   const r = payRec(id, pk); if (!r) return;
   const d = r.from ? dreamById(r.from) : null; if (d && r.moved > 0) d.saved = (d.saved || 0) + r.moved;
-  const mine = e => e.p === pk && (e.pay || (e.type === 'topup' && e.cut) || (e.note === 'Ekstra løn' && (e.type === 'topup' || (e.type === 'income' && String(e.to).startsWith('dream:')))));
+  const mine = e => (e.pk || e.p) === pk && (e.pay || (e.type === 'topup' && e.cut) || (e.note === 'Ekstra løn' && (e.type === 'topup' || (e.type === 'income' && String(e.to).startsWith('dream:')))));
   S.entries.filter(mine).forEach(e => { if (e.type === 'income') applyDreamDelta(e.to, -e.amount); });
   S.entries = S.entries.filter(e => !mine(e));
-  if (S.payLog[pk]) delete S.payLog[pk][id]; closeSheet(); save(); rerenderKeep(); toast('Lønnen er fjernet. Du kan skrive den ind igen.');
+  if (S.payLog[pk]) delete S.payLog[pk][id]; if (quiet) return; closeSheet(); save(); rerenderKeep(); toast('Lønnen er fjernet. Du kan skrive den ind igen.');
 }
 function payDoneCard(){ // under "Holder budgettet?": den løn, der er skrevet ind – med mulighed for at fortryde
   const np = nextPeriod();
-  return varyIncomes().map(i => { const r = payRec(i.id), rn = payRec(i.id, np.key);
-    return (r && r.got > 0 ? `<div class="card soft banner"><span class="grow small">💰 Lønnen denne måned: <b>${kr(payTot(r))}</b></span><button class="btn small ghost" data-act="pay-undo" data-id="${i.id}">Fortryd</button></div>` : '')
+  return payIncomes().map(i => { const r = payRec(i.id), rn = payRec(i.id, np.key);
+    return (r && r.got > 0 ? `<div class="card soft banner"><span class="grow small">💰 Lønnen denne måned: <b>${kr(payTot(r))}</b></span>${r.plan ? `<button class="btn small soft" data-act="plan-pay" data-id="${i.id}">Plan</button>` : ''}<button class="btn small ghost" data-act="pay-undo" data-id="${i.id}">Fortryd</button></div>` : '')
       + (rn && rn.got > 0 ? `<div class="card soft banner"><span class="grow small">💰 Lønnen til ${periodName(np)}: <b>${kr(payTot(rn))}</b> · tæller fra ${fmtDate(np.start)}</span><button class="btn small ghost" data-act="pay-undo" data-id="${i.id}" data-key="${np.key}">Fortryd</button></div>` : ''); }).join('');
 }
 function openPayAsk(id, key){
@@ -2065,21 +2151,20 @@ function openPayAsk(id, key){
 function savePay(id, key){
   const i = S.income.find(x => x.id === id), got = parseAmount(($('#payGot') || {}).value || ''); if (!i) return;
   if (!(got > 0)){ const f = $('#payGot'); if (f) f.focus(); return; }
-  if (key && key !== curPeriod().key){ const np = periodFor(fromIso(key)); setPayRec(id, {got: Math.round(got)}, key); closeSheet(); save(); rerenderKeep();
-    toast(`Gemt som lønnen til ${periodName(np)}. Når den starter ${fmtDate(np.start)}, viser appen, om den passer med budgettet.`, {label: 'Fortryd', fn: () => undoPay(id, key)}, 7000); return; }
-  setPayRec(id, {got: Math.round(got)}); closeSheet();
-  const diff = Math.round(payTot(payRec(id)) - payNeed(i));
-  if (Math.abs(diff) < 100){ setPayRec(id, {done: true}); save(); rerenderKeep(); toast('Lønnen passer med budgettet. 👍', {label: 'Fortryd', fn: () => undoPay(id)}, 6000); return; }
-  save(); rerenderKeep(); if (diff > 0) openPayExtra(id); else openPayShort(id);
+  const pk = key || curPeriod().key, old = payRec(id, pk);
+  if (old && old.got > 0) undoPay(id, pk, true); // rettes lønnen, starter fordelingen forfra – hakkene og en bonus bliver stående
+  setPayRec(id, {got: Math.round(got), plan: 1, ...(old && old.tr ? {tr: old.tr} : {}), ...(old && old.extra ? {extra: old.extra} : {})}, pk);
+  if (Math.abs(payDiff(i, payRec(id, pk))) < 100) setPayRec(id, {done: true}, pk);
+  save(); rerenderKeep(); openPayPlan(id, pk);
 }
-function openPayExtra(id, amt){
-  const i = S.income.find(x => x.id === id), r = payRec(id); if (!i || !r) return; const diff = amt || Math.round(payTot(r) - payNeed(i)); UI.payAmt = amt || 0;
+function openPayExtra(id, amt, key){
+  const early = key && key !== curPeriod().key, i = S.income.find(x => x.id === id), r = payRec(id, key || undefined); if (!i || !r) return; const diff = amt || (r.plan ? payLeft(i, r) : Math.round(payTot(r) - payNeed(i))); UI.payKey = early ? key : null; UI.payAmt = amt || 0;
   const b = buffer(), lm = myLomme(), dests = [];
   if (b && !bufferFull()) dests.push(['dream:' + b.id, b.emoji || '🛟', b.name || 'Buffer', `mangler ${kr(Math.max(0, b.target - (b.saved || 0)))}`]);
   S.dreams.filter(d => !d.isBuffer && (!d.pot || d.on)).slice(0, 3).forEach(d => dests.push(['dream:' + d.id, d.emoji || '💰', d.name || 'Opsparing', d.target > 0 ? `${kr(d.saved || 0)} af ${kr(d.target)}` : `${kr(d.saved || 0)} sparet`]));
-  if (lm) dests.push(['lomme:' + lm.id, lm.ic || '👛', itemFull(lm), 'lidt ekstra at bruge denne måned']);
+  if (lm && !early) dests.push(['lomme:' + lm.id, lm.ic || '👛', itemFull(lm), 'lidt ekstra at bruge denne måned']);
   const refill = b && !bufferFull();
-  openSheet(`<h3>🎉 ${amt ? `${kr(diff)} i bonus/provision` : `Du fik ${kr(diff)} mere end budgettet`}</h3><p class="small muted" style="margin-top:0">${refill ? 'Fyld bufferen op igen, så er den klar til en dårligere måned.' : 'Godt gået! Hvor skal pengene hen?'}</p>
+  openSheet(`<h3>🎉 ${amt ? `${kr(diff)} i bonus/provision` : r.plan ? `${kr(diff)} i overskud` : `Du fik ${kr(diff)} mere end budgettet`}</h3><p class="small muted" style="margin-top:0">${refill ? 'Fyld bufferen op igen, så er den klar til en dårligere måned.' : 'Godt gået! Hvor skal pengene hen?'}</p>
     <div class="card" style="padding:4px 14px">
       <div class="li" data-act="pay-extra-to" data-id="${id}" data-to="auto"><div class="ic">✨</div><div class="grow"><b>Fordel for mig</b><div class="tiny muted">${b && !bufferFull() ? `Først ${kr(Math.min(diff, Math.round(b.target - (b.saved || 0))))} tilbage i bufferen${diff > b.target - (b.saved || 0) ? ' – resten til opsparing' : ''}` : 'Til opsparing'}</div></div><div class="amt">›</div></div>
       ${dests.map(([to, ic, n, sub]) => `<div class="li" data-act="pay-extra-to" data-id="${id}" data-to="${to}"><div class="ic">${ic}</div><div class="grow"><div>${esc(n)}</div><div class="tiny muted">${sub}</div></div><div class="amt">›</div></div>`).join('')}
@@ -2087,22 +2172,24 @@ function openPayExtra(id, amt){
     </div><button class="btn ghost mt" data-act="sheet-close">Senere</button>`);
 }
 function payExtraTo(id, to){
-  const i = S.income.find(x => x.id === id), r = payRec(id); if (!i || !r) return;
+  const key = UI.payKey || curPeriod().key; UI.payKey = null;
+  const i = S.income.find(x => x.id === id), r = payRec(id, key); if (!i || !r) return;
   const single = UI.payAmt || 0; UI.payAmt = 0;
-  let amt = single || Math.round(payTot(r) - payNeed(i)); const now = Date.now(), pk = curPeriod().key, put = [];
-  const toDream = (d, a) => { if (!d || a <= 0) return; S.entries.push({id: uid(), ts: now, p: pk, type: 'income', to: 'dream:' + d.id, amount: a, note: 'Ekstra løn', pay: 1}); applyDreamDelta('dream:' + d.id, a); put.push(`${kr(a)} til ${d.name}`); };
+  let amt = single || (r.plan ? payLeft(i, r) : Math.round(payTot(r) - payNeed(i))); const now = Date.now(), pk = curPeriod().key, put = [];
+  const toDream = (d, a) => { if (!d || a <= 0) return; S.entries.push({id: uid(), ts: now, p: pk, type: 'income', to: 'dream:' + d.id, amount: a, note: 'Ekstra løn', pay: 1, pk: key, inc: id}); applyDreamDelta('dream:' + d.id, a); setPayRec(id, {out: ((payRec(id, key) || {}).out || 0) + a}, key); put.push(`${kr(a)} til ${d.name}`); };
   if (to === 'auto'){ const b = buffer();
     if (b && !bufferFull()){ const a = Math.min(amt, Math.round(b.target - (b.saved || 0))); toDream(b, a); amt -= a; }
     if (amt > 0) toDream(pot('opsparing') && pot('opsparing').on ? pot('opsparing') : (customPots()[0] || realDreams()[0] || b), amt);
     if (amt > 0 && !put.length) to = 'stay'; }
   else if (to.startsWith('dream:')) toDream(dreamById(to.slice(6)), amt);
   else if (to.startsWith('lomme:')){ const it = itemById(to.slice(6)); if (it){ S.entries.push({id: uid(), ts: now, p: pk, type: 'topup', item: it.id, acc: accOf(it), amount: amt, note: 'Ekstra løn', pay: 1}); put.push(`${kr(amt)} ekstra på ${itemFull(it)}`); } }
-  if (!single) setPayRec(id, {done: true}); save(); closeSheet(); rerenderKeep();
-  toast(to === 'stay' ? 'Pengene bliver stående. 👍' : `${put.join(' og ')}. Husk overførslen i netbanken.`, single ? null : {label: 'Fortryd', fn: () => undoPay(id)}, 7000);
+  if (!single) setPayRec(id, {done: true}, key); save(); closeSheet(); rerenderKeep();
+  toast(to === 'stay' ? 'Pengene bliver stående. 👍' : `${put.join(' og ')}. Husk overførslen i netbanken.`, single || r.plan ? null : {label: 'Fortryd', fn: () => undoPay(id)}, 7000);
+  if (r.plan && !single && planTodo(i, payRec(id, key)).length) openPayPlan(id, key);
 }
 function openPayShort(id){
   const i = S.income.find(x => x.id === id), r = payRec(id); if (!i || !r) return;
-  const miss = Math.round(payNeed(i) - payTot(r)), d = savePot(), avail = d ? Math.floor((d.saved || 0) / 100) * 100 : 0, def = Math.min(miss, avail);
+  const miss = r.plan ? -payLeft(i, r) : Math.round(payNeed(i) - payTot(r)), d = savePot(), avail = d ? Math.floor((d.saved || 0) / 100) * 100 : 0, def = Math.min(miss, avail);
   UI.payShort = {id, miss, from: d ? d.id : null};
   const onlyBase = payTot(r) <= (i.amount || 0) + 50 && payNeed(i) > (i.amount || 0);
   openSheet(`<h3>${onlyBase ? 'Kun grundløn denne måned' : `Lønnen blev ${kr(miss)} lavere end budgettet`}</h3><p class="small muted" style="margin-top:0">${onlyBase ? `Der mangler ${kr(miss)} til budgettet. ` : ''}${d && d.isBuffer ? 'Det er det, bufferen er til – en god måned fylder den op igen. Du kan også bruge lidt mindre denne måned, eller begge dele.' : 'Det sker, når lønnen svinger. Du kan udligne det med opsparingen, ved at bruge lidt mindre denne måned – eller begge dele.'}</p>
@@ -2122,7 +2209,7 @@ function savePayShort(mode){
   let x = d ? parseAmount(($('#psAmt') || {}).value || '0') : 0; if (isNaN(x) || x < 0) x = 0; x = Math.min(Math.round(x), P.miss, d ? Math.round(d.saved || 0) : 0);
   const pl = cutPlan(P.miss - x); applyCut(pl);
   if (x > 0 && mode === 'done') d.saved = Math.max(0, (d.saved || 0) - x);
-  setPayRec(P.id, {done: true, from: d ? d.id : null, moved: mode === 'done' ? x : 0, remind: mode === 'remind' ? x : 0, cut: pl.groups.reduce((a, g) => a + g.take, 0)});
+  setPayRec(P.id, {done: true, from: d ? d.id : null, moved: ((payRec(P.id) || {}).moved || 0) + (mode === 'done' ? x : 0), remind: mode === 'remind' ? x : 0, cut: pl.groups.reduce((a, g) => a + g.take, 0)});
   save(); closeSheet(); rerenderKeep();
   toast(x > 0 ? (mode === 'done' ? `${kr(x)} taget fra ${esc(d.name)}.` : 'Appen minder dig om overførslen på forsiden.') + (pl.groups.length ? ' Resten klares ved at bruge lidt mindre.' : '') : 'Posterne er gjort lidt mindre denne måned.', {label: 'Fortryd', fn: () => undoPay(P.id)}, 7000);
 }
@@ -2562,7 +2649,7 @@ function envelopes(){
   const COL = {buffer: '#6C93B5', rejse: '#5BA3B0', opsparing: '#C9A04B', invest: '#8E7CB0'};
   return reconDefs().map(b => {
     let val = null, sub = '', frac = null, color = '#7FA88E', act = 'tab', attr = 'data-tab="afstem"';
-    if (b.type === 'spend'){ val = reconExpected(b); sub = ownPay() && S.entries.some(e => unsettled(e) && entryBank(e) === b.key) ? `${kr(Math.round(S.entries.filter(e => unsettled(e) && entryBank(e) === b.key).reduce((x, e) => x + e.amount, 0)))} til afregning` : b.key === 'forbrug' && potOwedOn(b) ? `${kr(-potOwedOn(b))} til gode` : b.key === 'forbrug' && reserveTotal() > 0 ? `${kr(reserveTotal())} til side` : 'tilbage til løn'; color = val < 0 ? 'var(--warm)' : '#4F7A63'; act = 'acc-open'; attr = `data-id="${b.varIds[0] || 'hverdag'}"`; }
+    if (b.type === 'spend'){ val = reconExpected(b); sub = ownPay() && S.entries.some(e => unsettled(e) && entryBank(e) === b.key) ? `${kr(Math.round(S.entries.filter(e => unsettled(e) && entryBank(e) === b.key).reduce((x, e) => x + e.amount, 0)))} til afregning` : b.key === 'forbrug' && potOwedOn(b) ? `${kr(-potOwedOn(b))} til gode` : b.key === 'forbrug' && salaryOnForbrug() && payAccountNote() ? payAccountNote() : b.key === 'forbrug' && reserveTotal() > 0 ? `${kr(reserveTotal())} til side` : 'tilbage til løn'; color = val < 0 ? 'var(--warm)' : '#4F7A63'; act = 'acc-open'; attr = `data-id="${b.varIds[0] || 'hverdag'}"`; }
     else if (b.type === 'bills'){ val = reconExpected(b); sub = val === null ? 'afstem for saldo' : 'ca. saldo'; color = b.key === 'regninger' ? '#B9A58A' : '#A7B48A'; }
     else if (b.type === 'save' && b.key !== 'invest'){ val = reconExpected(b); const tg = b.pots.reduce((x, d) => x + (d.target || 0), 0), rs = bankReserve(b), mi = b.items.filter(savMapped);
       frac = tg && !mi.length ? val / tg : null;
@@ -2984,8 +3071,8 @@ function vMore(){
   ${twoAdults() && !S.sync ? `<button class="card soft between" style="width:100%;cursor:pointer;border:0;font:inherit;color:inherit;text-align:left" data-act="tab" data-tab="husstand"><span>👥 <b>Del budgettet med ${S.household.partnerName ? esc(S.household.partnerName) : 'din partner'}</b><span class="tiny muted" style="display:block">Så har I det samme budget på begge telefoner</span></span><b>›</b></button>` : ''}
   <h2 style="margin-top:14px">Budget</h2>
   <div class="card">
-    ${varyIncomes().length ? (() => { const cp = curPeriod(), early = daysLeft(cp) <= 14, k = early ? nextPeriod().key : cp.key, i = varyIncomes()[0], r = payRec(i.id, k), np = periodFor(fromIso(k));
-      return `<div class="li" data-act="pay-ask" data-id="${i.id}" data-key="${k}"><div class="ic">💰</div><div class="grow">Skriv lønnen ind<div class="tiny muted">${r && r.got > 0 ? `Lønnen til ${periodName(np)}: ${kr(payTot(r))} – tryk for at rette` : `Lønnen til ${periodName(np)}${early ? ` · tæller fra ${fmtDate(np.start)}` : ''}`}</div></div>›</div>`; })() : ''}
+    ${payIncomes().length ? (() => { const cp = curPeriod(), early = daysLeft(cp) <= 14, k = early ? nextPeriod().key : cp.key, i = payIncomes()[0], r = payRec(i.id, k), np = periodFor(fromIso(k));
+      return `${r && r.plan && r.got > 0 ? `<div class="li" data-act="plan-pay" data-id="${i.id}" data-key="${k}"><div class="ic">📋</div><div class="grow">Lønplan for ${periodName(np)}<div class="tiny muted">Hvad der skal overføres – og hvad der er til overs</div></div>›</div>` : ''}<div class="li" data-act="pay-ask" data-id="${i.id}" data-key="${k}"><div class="ic">💰</div><div class="grow">Skriv lønnen ind<div class="tiny muted">${r && r.got > 0 ? `Lønnen til ${periodName(np)}: ${kr(payTot(r))} – tryk for at rette` : `Lønnen til ${periodName(np)}${early ? ` · tæller fra ${fmtDate(np.start)}` : ''}`}</div></div>›</div>`; })() : ''}
     ${earlyUndo() ? `<div class="li" data-act="new-month-undo"><div class="ic">↩️</div><div class="grow">Fortryd den nye måned<div class="tiny muted">Gå tilbage til måneden før – lønnen var ikke kommet</div></div>›</div>` : `${calMode() ? '' : `<div class="li" data-act="new-month"><div class="ic">📅</div><div class="grow">Start ny måned i dag<div class="tiny muted">Hvis lønnen kommer før lønningsdag, f.eks. før jul</div></div>›</div>`}`}
     <div class="li" data-act="tab" data-tab="holder"><div class="ic">🔎</div><div class="grow">Holder budgettet?<div class="tiny muted">Budget mod forbrug – og råd til, hvor der er luft</div></div>›</div>
     <div class="li" data-act="edit-open"><div class="ic">✏️</div><div class="grow">Ret budgettet<div class="tiny muted">Indtægter, poster, konti og drømme</div></div>›</div>
@@ -3104,7 +3191,8 @@ function reconExpected(b){
     const mo = new Date(curPeriod().start.getTime() + 5 * DAY).getMonth() + 1;
     v -= b.items.filter(i => i.kind === 'fixed' && dueMonths(i).includes(mo)).reduce((s, i) => s + (i.amount || 0), 0);
     b.varIds.forEach(a => { v += carry[a] || 0; });
-    if (b.key === 'forbrug' && salaryOnForbrug()) v += Math.round(totals().rest);
+    if (b.key === 'forbrug' && salaryOnForbrug()) v += payOnAccount();
+    v += trAdj(b.key);
     S.entries.forEach(e => { if (e.p !== pk) return;
       if (e.type === 'expense' && !e.buf && entryBank(e) === b.key && !isReserve(itemById(e.item)) && !unsettled(e)) v -= e.amount;
       if (e.type === 'income' && b.varIds.includes(e.to)) v += e.amount;
@@ -3113,7 +3201,7 @@ function reconExpected(b){
   }
   if (b.type === 'save'){
     if (b.key === 'invest') return null;
-    return Math.round(potOwedOn(b) + b.pots.reduce((s, d) => s + (d.saved || 0), 0) + bankReserve(b).left + ((S.envAdj || {})[b.key] || 0));
+    return Math.round(potOwedOn(b) + trAdj(b.key) + b.pots.reduce((s, d) => s + (d.saved || 0), 0) + bankReserve(b).left + ((S.envAdj || {})[b.key] || 0));
   }
   const a = (S.reconBank || {})[b.key]; if (!a) return null;
   let bal = a.bal, q = periodFor(new Date(a.ts));
@@ -3126,7 +3214,7 @@ function reconExpected(b){
     bal -= bills.filter(it => dueMonths(it).includes(mo)).reduce((s, it) => s + (it.amount || 0), 0);
   }
   bal -= S.entries.filter(e => e.type === 'expense' && e.ts > a.ts && entryBank(e) === b.key && !unsettled(e)).reduce((s, e) => s + e.amount, 0);
-  return Math.round(bal);
+  return Math.round(bal + trAdj(b.key));
 }
 function nextWeekday(from, wd){ const d = sod(new Date(from)); d.setDate(d.getDate() + ((wd - d.getDay() + 7) % 7 || 7)); return d; }
 function reconIsDue(b, now = Date.now()){
@@ -3148,7 +3236,7 @@ function openRecon(){
     <p class="small muted">Åbn din bankapp og skriv, hvad der står på kontiene lige nu. Du kan springe konti over.</p>
     <p class="tiny muted" style="margin-top:-4px">💡 Tip: Tryk længe på beløbet i bankappen → <i>Kopiér</i>, og sæt det ind her.</p>
     ${potOwed().length ? `<div class="card amber small">${potOwedGroups().map(g => `<b>${kr(g.sum)}</b> skal overføres fra ${esc(g.name)} til ${esc(g.to)}.`).join('<br>')}<p style="margin:6px 0 10px">Tallene herunder passer, hvis du ikke har overført endnu.</p><button class="btn small" data-act="pot-owe">Jeg har overført</button></div>` : ''}
-    ${defs.map(b => { const exp = reconExpected(b); return `<label class="f">${b.icon} ${esc(b.name)}${due.has(b.key) ? ' <span class="pill warn">tid til tjek</span>' : ''} <span class="tiny muted">${exp === null ? (b.type === 'bills' ? '(første gang – appen lærer saldoen)' : '') : `(appen forventer ${b.type === 'bills' ? 'ca. ' : ''}${kr(exp)})`}</span></label>
+    ${salaryHint()}${defs.map(b => { const exp = reconExpected(b); return `<label class="f">${b.icon} ${esc(b.name)}${due.has(b.key) ? ' <span class="pill warn">tid til tjek</span>' : ''} <span class="tiny muted">${exp === null ? (b.type === 'bills' ? '(første gang – appen lærer saldoen)' : '') : `(appen forventer ${b.type === 'bills' ? 'ca. ' : ''}${kr(exp)})`}</span></label>
       <input data-recon="${b.key}" inputmode="decimal" placeholder="Saldo i banken">`; }).join('')}
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Annullér</button><button class="btn" data-act="recon-check">Se rapport</button></div>`);
 }
@@ -3230,12 +3318,12 @@ function reconApply(){
     if (act.startsWith('spend:')){ const id = act.slice(6); missing += -r.diff; S.entries.push({id: uid(), ts: now, p, type: 'expense', item: null, acc: id, amount: -r.diff, note: 'Fundet ved afstemning med banken', label: 'Ikke skrevet ind', ic: '🔎'}); }
     else if (act.startsWith('inc:')) S.entries.push({id: uid(), ts: now, p, type: 'income', to: act.slice(4), amount: r.diff, note: 'Ekstra fundet ved afstemning med banken'});
     else if (act === 'setsave'){
-      const ds = b.pots.map(d => dreamById(d.id)).filter(Boolean), tot = ds.reduce((x, d) => x + (d.saved || 0), 0), target = r.bank - bankReserve(b).left - potOwedOn(b);
+      const ds = b.pots.map(d => dreamById(d.id)).filter(Boolean), tot = ds.reduce((x, d) => x + (d.saved || 0), 0), target = r.bank - bankReserve(b).left - potOwedOn(b) - trAdj(b.key);
       S.envAdj = S.envAdj || {};
       if (ds.length){ delete S.envAdj[b.key]; const t2 = Math.max(0, target); if (tot > 0) ds.forEach(d => d.saved = Math.round((d.saved || 0) / tot * t2)); else ds[0].saved = t2; if (target < 0) S.envAdj[b.key] = target; }
       else S.envAdj[b.key] = target;
     }
-    if (b.type !== 'spend') S.reconBank[b.key] = {bal: r.bank, ts: now};
+    if (b.type !== 'spend') S.reconBank[b.key] = {bal: r.bank - (b.type === 'bills' ? trAdj(b.key) : 0), ts: now};
     S.reconLast[b.key] = now;
     if (b.type === 'spend'){ S.reconOk = S.reconOk || {}; S.reconOk[b.key] = r.diff !== null && Math.abs(r.diff) < 10 ? (S.reconOk[b.key] || 0) + 1 : 0; }
   });
@@ -3566,6 +3654,7 @@ function removeEntry(id){
   if (e.type === 'move'){ applyDreamDelta(e.from, e.amount); applyDreamDelta(e.to, -e.amount); }
   if (e.type === 'income') applyDreamDelta(e.to, -e.amount);
   if (e.type === 'pot') applyDreamDelta('dream:' + e.from, e.amount);
+  if (e.inc && e.pk && payRec(e.inc, e.pk)) setPayRec(e.inc, {out: Math.max(0, (payRec(e.inc, e.pk).out || 0) - e.amount), done: false}, e.pk);
   if (e.type === 'income' && e.to.startsWith('pay:')){ const r = payRec(e.to.slice(4), e.p); if (r) r.extra = Math.max(0, (r.extra || 0) - e.amount); }
   S.entries = S.entries.filter(x => x.id !== id); save(); rerenderKeep();
 }
@@ -3583,6 +3672,8 @@ function openEntryEdit(id){
 function checkRollover(){
   if (!S.setupDone) return;
   const cur = curPeriod().key;
+  // en løn til næste måned, der blev skrevet ind før lønplanen fandtes, får også en plan
+  Object.keys(S.payLog || {}).filter(k => k > cur).forEach(k => Object.values(S.payLog[k]).forEach(r => { if (r && r.got > 0 && !r.plan && !r.done) r.plan = 1; }));
   if (!S.lastPeriod || S.lastPeriod > cur){ S.lastPeriod = cur; save(); return; }
   if (S.lastPeriod === cur) return;
   if (S.sync && !S.sync.owner){ if (S.sync.rollNote !== cur){ S.sync.rollNote = cur; try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} toast(`Ny budgetmåned. ${esc(personName(S.sync.me === 'a1' ? 'a2' : 'a1'))} afslutter den gamle måned – så kommer rapporten her også.`, null, 6000); } return; }
@@ -3645,7 +3736,7 @@ function closePeriod(oldKey, curKey){
   // månedens planlagte opsparing lægges i krukkerne (forudsætter at overførslen sker i banken)
   const n = periodsBetween(oldKey, curKey);
   let planned = 0;
-  S.dreams.forEach(d => { for (let i = 0; i < n; i++){ const m = d.fixed ? dreamMonthly(d) : Math.min(dreamMonthly(d), Math.max(0, d.target - d.saved)); d.saved += m; planned += m; } });
+  S.dreams.forEach(d => { for (let i = 0; i < n; i++){ const m = d.fixed || !(d.target > 0) ? dreamMonthly(d) : Math.min(dreamMonthly(d), Math.max(0, d.target - d.saved)); d.saved += m; planned += m; } });
   const inBalance = overTotal < 1;
   hist.inBalance = inBalance;
   S.history[oldKey] = hist;
@@ -3657,8 +3748,9 @@ function closePeriod(oldKey, curKey){
   if (toDreams > 0) parts.push(`${kr(toDreams)} er lagt i dine drømme – husk at flytte dem i banken.`);
   if (planned > 0) parts.push(`Månedens opsparing (${kr(planned)}) er lagt i krukkerne.`);
   toast(parts.join(' '), null, 8000);
-  const vi = varyIncomes()[0]; if (vi){ const r = payRec(vi.id);
-    if (!(r || {}).got) setTimeout(() => openPayAsk(vi.id, curKey), 700);
+  const vi = payIncomes()[0]; if (vi){ const r = payRec(vi.id);
+    if (!(r || {}).got){ if (vi.vary) setTimeout(() => openPayAsk(vi.id, curKey), 700); }
+    else if (r.plan){ if (planOpen(vi, r)) setTimeout(() => openPayPlan(vi.id, curKey), 700); }
     else if (!r.done) setTimeout(() => { const o = payOpen(); if (o && o.kind === 'extra') openPayExtra(vi.id); else if (o && o.kind === 'short') openPayShort(vi.id); else { setPayRec(vi.id, {done: true}); save(); } }, 700); }
 }
 
@@ -3894,7 +3986,9 @@ const ACT = {
   'item-est': el => { const it = itemById(el.dataset.id), t = TEMPLATE.find(x => x.id === it.id); if (t){ it.amount = t.amount; it.freq = t.freq; } it.touched = false; if (it.id === 'mad' || it.id === 'husholdning') applyHousehold(); save(); rerenderKeep(); refreshAvail(); },
   prev: () => { hideToast(); if (S.step > 0){ S.step--; save(); render(); } else if (UI.edit) actEditDone(); },
   'edit-bolig': () => { UI.edit = true; UI.screen = 'wizard'; const k = steps().indexOf('bolig'); S.step = k >= 0 ? k : 0; render(); window.scrollTo(0, 0); },
-  'pay-undo': el => { if (confirm('Fjerne lønnen og det, appen gjorde bagefter? Du kan skrive den ind igen.')) undoPay(el.dataset.id, el.dataset.key || undefined); }, 'pay-save': el => savePay(el.dataset.id, el.dataset.key), 'pay-ask': el => openPayAsk(el.dataset.id, el.dataset.key), 'pay-extra': el => openPayExtra(el.dataset.id), 'pay-short': el => openPayShort(el.dataset.id),
+  'pay-undo': el => { if (confirm('Fjerne lønnen og det, appen gjorde bagefter? Du kan skrive den ind igen.')) undoPay(el.dataset.id, el.dataset.key || undefined); }, 'pay-save': el => savePay(el.dataset.id, el.dataset.key), 'pay-ask': el => openPayAsk(el.dataset.id, el.dataset.key), 'pay-extra': el => openPayExtra(el.dataset.id, 0, el.dataset.key),
+  'plan-pay': el => openPayPlan(el.dataset.id, el.dataset.key), 'plan-cover': el => planCover(el.dataset.id, el.dataset.key), 'plan-all': el => planTick(el.dataset.id, el.dataset.key, planTransfers().map(t => t.k), true),
+  'plan-auto': el => { const all = planTransfers().every(trAuto); S.trAuto = {...(S.trAuto || {}), [myPerson()]: !all}; save(); openPayPlan(el.dataset.id, el.dataset.key); rerenderKeep(); }, 'pay-short': el => openPayShort(el.dataset.id),
   'pay-extra-to': el => payExtraTo(el.dataset.id, el.dataset.to), 'pay-short-save': el => savePayShort(el.dataset.mode), 'pay-remind-done': el => payRemindDone(el.dataset.id),
   'buf-target': el => { const b = buffer(); if (b){ b.target = +el.dataset.v; save(); if (el.closest('#sheet')){ const t = $('#bfT'), m = $('#bfM'), sv = $('#bfS'); const keepM = m ? m.value : null, keepS = sv ? sv.value : null; openBuffer(); if (keepM !== null) $('#bfM').value = keepM; if (keepS !== null) $('#bfS').value = keepS; } rerenderKeep(); toast(`Bufferens mål er nu ${kr(b.target)}.`); } },
   'buf-open': openBuffer, 'area-open': el => openArea(el.dataset.k), 'cat-open': el => openCat(el.dataset.t), 'cat-all': () => { UI.catAll = !UI.catAll; rerenderKeep(); }, 'buf-save': saveBuffer,
@@ -4148,6 +4242,7 @@ document.addEventListener('change', e => {
   else if (t === 'item-freq'){ const it = itemById(id); it.freq = el.value; it.touched = true; }
   else if (t === 'item-mstart'){ itemById(id).mStart = Number(el.value); }
   else if (t === 'inc-on'){ S.income.find(x => x.id === id).on = el.checked; }
+  else if (t === 'plan-tr'){ planTick(id, el.dataset.key, [el.dataset.k], el.checked); return; }
   else if (t === 'inc-vary'){ S.income.find(x => x.id === id).vary = el.checked; }
   else if (t === 'inc-freq'){ S.income.find(x => x.id === id).freq = el.value; }
   else if (t === 'acc-on'){ S.enabled[id] = el.checked; S._accTouched = true; reassignAccounts(); }
