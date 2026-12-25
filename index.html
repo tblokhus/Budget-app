@@ -3299,7 +3299,10 @@ function reconReport(rows){
       if (b.type === 'spend'){
         const ids = b.varIds.length ? b.varIds : ['hverdag'];
         extra = d < 0 ? `<p class="tiny muted" style="margin:6px 0 0">Der er sandsynligvis købt noget, som ikke er skrevet ind.</p>${sel(b, [...ids.map(id => ['spend:' + id, `Glemt forbrug på ${accName(id)}`]), ['none', 'Gør ingenting']])}`
-          : `<p class="tiny muted" style="margin:6px 0 0">Der er flere penge, end appen regnede med – måske en refusion eller penge fra før.</p>${sel(b, [...ids.map(id => ['inc:' + id, `Læg det til ${accName(id)}`]), ['none', 'Gør ingenting']])}`;
+          : (() => { const pi = payIncomes()[0], np = nextPeriod(), early = b.type === 'spend' && pi && daysLeft(curPeriod()) <= 14 && !((payRec(pi.id, np.key) || {}).got > 0) && d >= 1000;
+            // penge, der kommer sidst i måneden, er næsten altid lønnen til næste måned – de må ikke ende i denne måneds budget
+            return early ? `<p class="tiny muted" style="margin:6px 0 0">Der er flere penge, end appen regnede med. Er lønnen til ${periodName(np)} kommet tidligt? Så tæller den først fra ${fmtDate(np.start)}</p>${sel(b, [['paynext', `Det er lønnen til ${periodName(np)}`], ['none', 'Gør ingenting'], ...ids.map(id => ['inc:' + id, `Læg det til ${accName(id)} nu`])])}`
+              : `<p class="tiny muted" style="margin:6px 0 0">Der er flere penge, end appen regnede med – måske en refusion eller penge fra før.</p>${sel(b, [...ids.map(id => ['inc:' + id, `Læg det til ${accName(id)}`]), ['none', 'Gør ingenting']])}`; })();
       } else if (b.type === 'bills'){
         const mo = new Date(curPeriod().start.getTime() + 5 * DAY).getMonth() + 1;
         const due = billsBank(b).filter(it => dueMonths(it).includes(mo) && it.freq !== 'm');
@@ -3349,6 +3352,7 @@ function reconApply(){
     const b = r.b, selEl = document.querySelector(`[data-recon-act="${b.key}"]`), act = selEl ? selEl.value : 'none';
     if (act.startsWith('spend:')){ const id = act.slice(6); missing += -r.diff; S.entries.push({id: uid(), ts: now, p, type: 'expense', item: null, acc: id, amount: -r.diff, note: 'Fundet ved afstemning med banken', label: 'Ikke skrevet ind', ic: '🔎'}); }
     else if (act.startsWith('inc:')) S.entries.push({id: uid(), ts: now, p, type: 'income', to: act.slice(4), amount: r.diff, note: 'Ekstra fundet ved afstemning med banken'});
+    else if (act === 'paynext') UI.payNextAmt = Math.round(r.diff);
     else if (act === 'setsave'){
       const ds = b.pots.map(d => dreamById(d.id)).filter(Boolean), tot = ds.reduce((x, d) => x + (d.saved || 0), 0), target = r.bank - bankReserve(b).left - potOwedOn(b) - trAdj(b.key);
       S.envAdj = S.envAdj || {};
@@ -3362,6 +3366,8 @@ function reconApply(){
   S.reconLog.unshift({ts: now, rows: (UI.recon || []).map(r => ({k: r.b.key, n: r.b.name, bank: r.bank, diff: r.diff}))}); S.reconLog = S.reconLog.slice(0, 12);
   S.lastRecon = now; S.lastReconMissing = (UI.recon || []).filter(r => r.b.type === 'spend' && r.diff < -9).reduce((s, r) => s - r.diff, 0); UI.recon = null;
   save(); closeSheet(); rerenderKeep();
+  if (UI.payNextAmt){ const amt = UI.payNextAmt, pi = payIncomes()[0]; UI.payNextAmt = 0;
+    if (pi){ setTimeout(() => { openPayAsk(pi.id, nextPeriod().key); const f = $('#payGot'); if (f) f.value = amt; }, 300); return true; } }
   const sug = reconDefs().find(b => b.type === 'spend' && ['week', '2week'].includes(reconFreq(b)) && (S.reconOk || {})[b.key] >= 4 && !(S.reconAsked || {})[b.key]);
   if (sug){ S.reconAsked = {...(S.reconAsked || {}), [sug.key]: true}; save();
     toast(`${esc(sug.name)} har passet 4 gange i træk. Flot! Vil du nøjes med at tjekke én gang om måneden?`, {label: 'Ja, månedligt', fn: () => { S.reconFreq = {...(S.reconFreq || {}), [sug.key]: 'month'}; save(); rerenderKeep(); toast('Fint. Du får besked én gang om måneden.'); }}, 9000);
