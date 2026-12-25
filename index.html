@@ -1916,6 +1916,9 @@ function homeGroups(){
     g.push({key: 'p:' + it.id, name: personName(it.person), sub: it.name, ic: it.ic, acc: accOf(it), item: it.id, tags: kid ? TAGS.kid : TAGS.lomme,
       hint: kid ? 'Tøj, sko, fritid, udflugter og det, barnet ellers skal have.' : 'Dine egne penge: café, takeaway, shopping, tøj, hobby. Vælg hvad det var – så kan du se i månedsrapporten, hvad pengene går til.'});
   });
+  const dv = ownItem('diverse');
+  if (dv && (dv.fromBuf || monthly(dv) > 0)) g.push({key: 'diverse', name: dv.name || 'Diverse', lbl: dv.name || 'Diverse', sub: dv.fromBuf ? 'Fra bufferen' : '', ic: dv.ic || '📦', acc: accOf(dv), item: dv.id, tags: [],
+    hint: dv.fromBuf ? 'Det, der ikke passer andre steder. Beløbet trækkes fra bufferen. Skriv gerne, hvad det var.' : 'Det, der ikke passer andre steder. Skriv gerne, hvad det var.'});
   const pl = activeItems().filter(it => it.kind === 'var' && it.g === 'pleje');
   if (pl.length) g.push({key: 'pleje', name: 'Personlig pleje', ic: '🧴', acc: accOf(pl[0]), tags: TAGS.pleje.filter(t => !t.item || ['negle', 'briller'].indexOf(t.item) < 0 || pl.some(it => it.id === t.item))});
   const br = ownItem('braendstof');
@@ -2864,6 +2867,7 @@ function openGroup(k, chip){
   let head = `${ACC[G.acc].name === G.name ? '' : ACC[G.acc].name + ' · '}${s.left < 0 ? kr(-s.left) + ' over' : kr(s.left) + ' tilbage'}`;
   const gRes = reserveItems().filter(i => (G.key === 'pleje' && i.g === 'pleje') || (G.item && i.id === G.item));
   if (gRes.length){ const l = gRes.reduce((x, i) => x + itemReserve(i).left, 0); head = `Sat til side · ${l < 0 ? kr(-l) + ' mangler' : kr(l) + ' klar'}`; }
+  else if (G.item && itemById(G.item).fromBuf){ const sp = S.entries.filter(e => e.p === curPeriod().key && e.type === 'expense' && e.item === G.item).reduce((a, e) => a + e.amount, 0); head = `${kr(sp)} brugt denne måned · 🛟 ${kr((buffer() || {}).saved || 0)} i bufferen`; }
   else if (G.item && !(monthly(itemById(G.item)) > 0)) head = `${esc(itemById(G.item).name)} · sæt et beløb under Budget`;
   else if (G.item){ const pl = postLeft(itemById(G.item)), l = pl.left; head = `${l < 0 ? kr(-l) + ' over' : kr(l) + ' tilbage'}${pl.carry ? ` · ${pl.carry > 0 ? 'inkl. ' + kr(pl.carry) + ' gemt' : kr(-pl.carry) + ' trukket'} fra før` : ' denne måned'}`; }
   const use = (S.tagUse || {})[k] || {}, top = G.tags.filter(t => use[t.id] > 0).sort((a, b) => use[b.id] - use[a.id])[0];
@@ -2922,7 +2926,7 @@ function saveGroup(k){
   const mapped = !G.item && tag && tag.item ? ownItem(tag.item) : null;
   const item = G.item || (mapped ? mapped.id : null);
   const a = G.item ? G.acc : (mapped ? accOf(mapped) : G.acc), now = Date.now();
-  const label = tag ? (G.item ? `${tag.name} – ${G.name}` : tag.name) : (G.item && G.sub ? `${G.sub} – ${G.name}` : G.name);
+  const label = tag ? (G.item ? `${tag.name} – ${G.name}` : tag.name) : G.lbl || (G.item && G.sub ? `${G.sub} – ${G.name}` : G.name);
   const e = {id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'expense', item, acc: a, amount, note: $('#note').value.trim(), tag: tag ? tag.id : null, label, ic: tag ? tag.ic : G.ic, ...(!tag && !G.simple && G.tags.length ? {nocat: true} : {})};
   bufTake(e);
   S.entries.push(e); save(); closeSheet(); rerenderKeep(); spendToast(e, a);
