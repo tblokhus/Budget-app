@@ -2834,7 +2834,21 @@ function vAccount(){
   const rows = Object.entries(by).sort((x, y) => y[1].sum - x[1].sum), max = rows.length ? rows[0][1].sum : 1;
   return `${backTo()}
   <h1>${a.icon} ${a.name}</h1>
-  <div class="card">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`, s)}</div>
+  <div class="card">${statusRow(a, `${kr(s.spent)} brugt af ${kr(s.budget)}`, s)}${(() => {
+    // hvorfor står der det beløb? budget + det, der er lagt til – så man kan se og fjerne fejl
+    const base = Math.round(activeItems().filter(it => accOf(it) === a.id && it.kind === 'var' && !offBudget(it) && !ownIds.has(it.id)).reduce((x, it) => x + monthly(it), 0));
+    const carry = Math.round(((S.carry || {})[pk] || {})[a.id] || 0);
+    const ins = list.filter(e => (e.type === 'income' && e.to === a.id) || (e.type === 'move' && e.to === a.id)), outs = list.filter(e => e.type === 'move' && e.from === a.id);
+    const other = Math.round(s.budget - base - carry - ins.reduce((x, e) => x + e.amount, 0) + outs.reduce((x, e) => x + e.amount, 0));
+    if (!carry && !ins.length && !outs.length && Math.abs(other) < 1) return '';
+    const r = (l, v, act) => `<div class="between small" style="padding:6px 0;border-top:1px solid var(--line);gap:10px"><span style="min-width:0">${l}${act ? ` · <a href="#" ${act}>fjern</a>` : ''}</span><b style="flex:none">${v < 0 ? '−' : '+'}${kr(Math.abs(v))}</b></div>`;
+    return `<div style="margin-top:10px"><div class="tiny muted" style="margin-bottom:2px">Sådan er beløbet regnet ud</div>
+      <div class="between small" style="padding:6px 0"><span>Budget for måneden</span><b>${kr(base)}</b></div>
+      ${carry ? r('↪️ Overført fra sidste måned', carry, `data-act="carry-del" data-a="${a.id}"`) : ''}
+      ${ins.map(e => r(`${e.type === 'move' ? '🔁 Flyttet hertil' : '➕ ' + esc(e.note || 'Penge ind')} <span class="tiny muted">${fmtDate(new Date(e.ts))}</span>`, e.amount, `data-act="entry-del-q" data-id="${e.id}"`)).join('')}
+      ${outs.map(e => r(`🔁 Flyttet herfra <span class="tiny muted">${fmtDate(new Date(e.ts))}</span>`, -e.amount, `data-act="entry-del-q" data-id="${e.id}"`)).join('')}
+      ${Math.abs(other) >= 1 ? r('Gemt eller trukket fra tidligere måneder', other) : ''}
+      <div class="between small" style="padding:6px 0;border-top:2px solid var(--line)"><b>Til rådighed</b><b>${kr(s.budget)}</b></div></div>`; })()}</div>
   ${noteSummary(list.filter(e => e.type === 'expense'))}${rows.length ? `<h2>Hvad gik pengene til?</h2><div class="card">${rows.map(([n, v]) => `<div style="padding:6px 0"><div class="between small"><span>${v.ic} ${esc(n)}</span><b>${kr(v.sum)}</b></div><div class="bar thin"><i style="width:${Math.max(3, v.sum / max * 100)}%"></i></div></div>`).join('')}</div><h2>Alle registreringer</h2>` : ''}
   <div class="card">${list.length ? list.map(e => { const out = e.type === 'expense' || (e.type === 'move' && e.from === a.id); return entryLine(e, out, !out); }).join('')
     : '<p class="small muted" style="margin:0">Intet registreret på denne konto i perioden.</p>'}</div>`;
@@ -4135,6 +4149,8 @@ const ACT = {
   'tip-ok': el => { S.tips = {...(S.tips || {}), [el.dataset.k]: true}; save(); rerenderKeep(); },
   'earlyfix-undo': () => { (S._earlyFix.dreams || []).forEach(x => { const d = dreamById(x.id); if (d) d.saved = Math.max(0, Math.round((d.saved || 0) - x.m)); }); delete S._earlyFix; save(); rerenderKeep(); toast('Rettet. Opsparingen får månedens beløb 1. januar.'); },
   'earlyfix-ok': () => { delete S._earlyFix; save(); rerenderKeep(); },
+  'carry-del': el => { if (!confirm('Fjerne det, der er overført fra sidste måned?')) return; const c = (S.carry || {})[curPeriod().key]; if (c){ delete c[el.dataset.a]; save(); rerenderKeep(); toast('Fjernet.'); } },
+  'entry-del-q': el => { const e = S.entries.find(x => x.id === el.dataset.id); if (e && confirm(`Fjerne ${kr(e.amount)}${e.note ? ' (' + e.note + ')' : ''}?`)){ removeEntry(e.id); toast('Fjernet.'); } },
   'new-month': newMonth, 'new-month-go': newMonthGo, 'new-month-undo': undoNewMonth,
   'hh-join-open': () => openJoin(), 'hh-join-name': el => joinAskName(el.dataset.p), 'hh-newcode': () => { if (S.sync && S.sync.owner) syncNewCode(); },
   'hh-fetch-back': () => { const J = UI.join; if (J) openJoin(J.code); }, 'hh-invite': shareInvite,
