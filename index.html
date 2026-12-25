@@ -278,7 +278,7 @@ const FREQ = {
   h: {label: 'hvert halve år', short: '/halvår', f: 1/6},
   y: {label: 'om året', short: '/år', f: 1/12},
 };
-const monthly = it => (it.amount || 0) * FREQ[it.freq || 'm'].f;
+const monthly = it => it.fromBuf ? 0 : (it.amount || 0) * FREQ[it.freq || 'm'].f;
 const MONTHS = ['januar','februar','marts','april','maj','juni','juli','august','september','oktober','november','december'];
 function dueMonths(it){
   const m = it.mStart || 1, f = it.freq || 'm';
@@ -1228,7 +1228,7 @@ const defReserve = it => (it.freq || 'm') !== 'm' || RES_GROUPS.includes(it.g);
 const canReserve = it => !!it && it.kind === 'var' && !savMapped(it) && RES_BANKS.includes(itemBank(it));
 const isReserve = it => canReserve(it) && (itemBank(it) === 'regninger' || (it.save !== undefined ? !!it.save : defReserve(it)));
 const canToggleReserve = it => canReserve(it) && itemBank(it) === 'forbrug';
-const offBudget = it => savMapped(it) || isReserve(it);
+const offBudget = it => !!(it && it.fromBuf) || savMapped(it) || isReserve(it);
 const reserveItems = () => activeItems().filter(isReserve);
 /* "gem resten": posten nulstilles ikke ved ny måned – det, der er tilbage, bliver stående (lommepenge, barnets penge) */
 const canRoll = it => !!it && it.kind === 'var' && !offBudget(it);
@@ -2217,8 +2217,17 @@ function postRow(r, o = {}){
     ${r.budget > 0 ? `<div class="bar thin ${tone(left, r.budget)}"><i style="width:${pct}%"></i></div>` : ''}
     <div class="tiny muted" style="margin-top:3px">${sub}</div></div>`;
 }
+function divSetting(it){
+  return `<h2>Hvordan betales ${esc(it.name.toLowerCase())}?</h2><div class="card">${seg('_frombuf', it.fromBuf ? 'buf' : 'budget', [['budget', 'Fra månedens budget'], ['buf', 'Fra bufferen']])}
+    <p class="tiny muted" style="margin:6px 0 0">${it.fromBuf ? 'Hvert køb trækkes fra bufferen med det samme. Bufferen får det månedlige beløb i stedet.' : `Har ${kr(it.amount || 0)} om måneden. Vælger du bufferen, trækkes hvert køb derfra i stedet, og beløbet lægges til bufferen hver måned.`}</p></div>`;
+}
 function vPost(){
-  const pk = UI.postPk || curPeriod().key;
+  const pk = UI.postPk || curPeriod().key, dv = UI.postKey === 'i:diverse' ? itemById('diverse') : null;
+  if (dv && dv.fromBuf){ const b = buffer(), list = S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === 'diverse').sort((a, c) => c.ts - a.ts), y0 = new Date(new Date().getFullYear(), 0, 1).getTime();
+    const yr = S.entries.filter(e => e.type === 'expense' && e.item === 'diverse' && e.buf && e.ts >= y0).reduce((a, e) => a + e.amount, 0), tot = list.reduce((a, e) => a + e.amount, 0);
+    return `<button class="btn link" data-act="tab" data-tab="${UI.postBack || 'hjem'}">‹ Tilbage</button><h1>${dv.ic || '📦'} ${esc(dv.name)}</h1>
+      <div class="card"><div class="between"><b>Taget fra bufferen denne måned</b><b>${kr(tot)}</b></div><div class="tiny muted" style="margin-top:4px">${kr(yr)} i år · 🛟 Bufferen står på ${kr(b ? b.saved || 0 : 0)}</div></div>
+      ${noteSummary(list)}<h2>Registreringer</h2><div class="card">${list.length ? list.map(e => entryLine(e)).join('') : '<p class="small muted" style="margin:0">Intet registreret endnu i denne måned.</p>'}</div>${divSetting(dv)}`; }
   const r = postsFor(pk, true).find(x => x.key === UI.postKey);
   const back = `<button class="btn link" data-act="tab" data-tab="${UI.postBack || 'hjem'}">‹ Tilbage</button>`;
   if (!r) return `${back}<h1>Posten</h1><p class="muted">Intet registreret på denne post i perioden.</p>`;
@@ -2229,7 +2238,7 @@ function vPost(){
   <div class="card">${postRow(r).replace('data-act="post-open"', '')}${r.info ? `<p class="tiny muted" style="margin:6px 0 0">${r.info}</p>` : ''}</div>
   ${noteSummary(r.list)}${rows.length > 1 ? `<h2>Hvad gik pengene til?</h2><div class="card">${rows.map(([n, v]) => `<div style="padding:6px 0"><div class="between small"><span>${v.ic} ${esc(n)}</span><b>${kr(v.sum)}</b></div><div class="bar thin"><i style="width:${Math.max(3, v.sum / max * 100)}%"></i></div></div>`).join('')}</div>` : ''}
   <h2>Registreringer</h2>
-  <div class="card">${list.length ? list.map(e => entryLine(e)).join('') : '<p class="small muted" style="margin:0">Intet registreret endnu i denne periode.</p>'}</div>`;
+  <div class="card">${list.length ? list.map(e => entryLine(e)).join('') : '<p class="small muted" style="margin:0">Intet registreret endnu i denne periode.</p>'}</div>${dv ? divSetting(dv) : ''}`;
 }
 
 /* ---------- månedsrapport ---------- */
@@ -2625,8 +2634,11 @@ function dashTop(){ // én linje pr. slags forbrug – hver med sin egen bjælke
     return `<div class="srow" ${l.act}><div class="between"><span class="small" style="min-width:0">${l.ic} <b>${esc(l.name)}</b></span><span class="small" style="font-weight:600;white-space:nowrap;margin-left:8px;${left < 0 ? 'color:var(--warm)' : ''}">${left < 0 ? kr(-left) + ' over' : kr(left) + ' tilbage'}</span></div>
       <div class="bar thin ${tone(left, l.budget)}"><i style="width:${pct}%"></i>${paceMark()}</div>
       <div class="tiny muted" style="margin-top:3px">${kr(l.spent)} af ${kr(l.budget)}${extra ? ' · ' + extra : ''}</div></div>`; };
+  const dv = itemById('diverse');
+  if (dv && dv.fromBuf && dv.on){ const sp = S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === 'diverse').reduce((a, e) => a + e.amount, 0);
+    lines.push({raw: `<div class="srow" data-act="post-open" data-k="i:diverse"><div class="between"><span class="small">${dv.ic || '📦'} <b>${esc(dv.name)}</b></span><span class="small" style="font-weight:600">${kr(sp)}</span></div><div class="tiny muted" style="margin-top:3px">taget fra bufferen denne måned · 🛟 ${kr((buffer() || {}).saved || 0)} tilbage i bufferen</div></div>`}); }
   return `<div class="card" style="padding:10px 16px 10px"><div class="small" style="padding:2px 0 4px"><b>${periodName(p)[0].toUpperCase() + periodName(p).slice(1)}</b> <span class="tiny muted">· ${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${leftLbl(p)}</span></div>
-    ${lines.length ? lines.map(row).join('') : '<p class="small muted" style="margin:6px 0">Ingen løbende poster endnu.</p>'}
+    ${lines.length ? lines.map(l => l.raw || row(l)).join('') : '<p class="small muted" style="margin:6px 0">Ingen løbende poster endnu.</p>'}
     <p class="tiny muted" style="margin:6px 0 0">Stregen viser, hvor langt du er i måneden. Tryk for at se, hvad pengene gik til.</p></div>`;
 }
 function dashDonut(){
@@ -2808,6 +2820,7 @@ function saveGroup(k){
   const a = G.item ? G.acc : (mapped ? accOf(mapped) : G.acc), now = Date.now();
   const label = tag ? (G.item ? `${tag.name} – ${G.name}` : tag.name) : (G.item && G.sub ? `${G.sub} – ${G.name}` : G.name);
   const e = {id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'expense', item, acc: a, amount, note: $('#note').value.trim(), tag: tag ? tag.id : null, label, ic: tag ? tag.ic : G.ic, ...(!tag && !G.simple && G.tags.length ? {nocat: true} : {})};
+  bufTake(e);
   S.entries.push(e); save(); closeSheet(); rerenderKeep(); spendToast(e, a);
 }
 function spendToast(e, a){
@@ -3397,7 +3410,7 @@ function saveSpend(id){
   if (!(amount > 0)){ $('#amt').focus(); $('#amt').style.borderColor = 'var(--warm)'; return; }
   const it = itemById(id), a = accOf(it), now = Date.now();
   const e = {id: uid(), ts: now, p: periodFor(new Date(now)).key, type: 'expense', item: id, acc: a, amount, note: $('#note').value.trim()};
-  S.entries.push(e); save(); closeSheet(); rerenderKeep(); spendToast(e, a);
+  bufTake(e); S.entries.push(e); save(); closeSheet(); rerenderKeep(); spendToast(e, a);
 }
 function accOptions(sel, includeDreams, excl){
   const accs = varAccounts().filter(a => a.id !== excl).map(a => { const s = accStatus(a.id); return `<option value="${a.id}" ${sel === a.id ? 'selected' : ''}>${a.icon} ${a.name} (${kr(s.left)})</option>`; });
@@ -3507,8 +3520,10 @@ function saveToDream(id){
   S.entries.push(e); applyDreamDelta('dream:' + id, amount); save(); closeSheet(); rerenderKeep();
   toast(dreamGain(dreamById(id), amount) + (from !== 'extra' ? ' Husk overførslen i banken.' : ''), {label: 'Fortryd', fn: () => removeEntry(e.id)}, 6500);
 }
+function bufTake(e){ const it = e.type === 'expense' && e.item ? itemById(e.item) : null, b = buffer(); if (it && it.fromBuf && b){ b.saved = Math.round((b.saved || 0) - e.amount); e.buf = 1; } }
 function removeEntry(id){
   const e = S.entries.find(x => x.id === id); if (!e) return;
+  if (e.buf && buffer()) buffer().saved = Math.round((buffer().saved || 0) + e.amount);
   if (e.type === 'move'){ applyDreamDelta(e.from, e.amount); applyDreamDelta(e.to, -e.amount); }
   if (e.type === 'income') applyDreamDelta(e.to, -e.amount);
   if (e.type === 'income' && e.to.startsWith('pay:')){ const r = payRec(e.to.slice(4), e.p); if (r) r.extra = Math.max(0, (r.extra || 0) - e.amount); }
@@ -3904,7 +3919,11 @@ const ACT = {
   },
   'edit-open': () => { UI.edit = true; UI.screen = 'wizard'; S.step = 0; render(); },
   'edit-done': () => actEditDone(),
-  set: el => { if (el.dataset.path === '_monthstart'){ const v = JSON.parse(el.dataset.val), cur = S.monthStart || {};
+  set: el => { if (el.dataset.path === '_frombuf'){ const it = itemById('diverse'), b = buffer(), on = JSON.parse(el.dataset.val) === 'buf'; if (!it || !!it.fromBuf === on) return;
+      const m = (it.amount || 0) * FREQ[it.freq || 'm'].f; it.fromBuf = on; if (b) b.monthly = Math.max(0, Math.round((b.monthly || 0) + (on ? m : -m)));
+      const pk = curPeriod().key; if (b) S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === 'diverse' && !!e.buf !== on).forEach(e => { b.saved = Math.round((b.saved || 0) + (on ? -e.amount : e.amount)); if (on) e.buf = 1; else delete e.buf; });
+      save(); rerenderKeep(); toast(on ? `Diverse tages nu fra bufferen. Bufferen får ${kr(m)} mere om måneden.` : `Diverse har igen ${kr(m)} om måneden.`); return; }
+    if (el.dataset.path === '_monthstart'){ const v = JSON.parse(el.dataset.val), cur = S.monthStart || {};
       if (v === 'first' && cur.mode !== 'first'){ const t = new Date(); S.monthStart = {mode: 'first', from: iso(new Date(t.getFullYear(), t.getMonth() + 1, 1))}; }
       else if (v === 'pay' && cur.mode === 'first'){ const f = cur.from ? fromIso(cur.from) : new Date(2000, 0, 1); S.monthStart = {mode: 'pay'}; S.entries.forEach(e => { if (e.ts >= f.getTime()) e.p = periodFor(new Date(e.ts)).key; }); }
       save(); rerenderKeep(); return; }
@@ -4023,7 +4042,7 @@ const ACT = {
   'dream-new': () => { ACT['dream-add'](); UI.edit = true; UI.screen = 'wizard'; S.step = steps().indexOf('droemme'); render(); },
   'dream-edit': () => { UI.edit = true; UI.screen = 'wizard'; S.step = steps().indexOf('droemme'); render(); },
   'entry-edit': el => { const rc = el.closest('details.repcat'); UI.repOpen = rc ? rc.dataset.cat : UI.repOpen; UI.fromOwed = !!el.closest('details.owed') && !rc; openEntryEdit(el.dataset.id); },
-  'entry-save': el => { const e = S.entries.find(x => x.id === el.dataset.id); const a = parseAmount($('#eeAmt').value); if (!(a > 0)) return; e.amount = a; e.mt = Date.now(); e.note = $('#eeNote').value.trim();
+  'entry-save': el => { const e = S.entries.find(x => x.id === el.dataset.id); const a = parseAmount($('#eeAmt').value); if (!(a > 0)) return; if (e.buf && buffer()) buffer().saved = Math.round((buffer().saved || 0) - (a - e.amount)); e.amount = a; e.mt = Date.now(); e.note = $('#eeNote').value.trim();
     const dv = $('#eeDate') && $('#eeDate').value; if (dv && dv !== iso(new Date(e.ts))){ const d = fromIso(dv); d.setHours(12); e.ts = d.getTime(); e.p = periodFor(d).key; } save(); closeSheet(); rerenderKeep(); toast('Rettet.'); if (UI.fromOwed){ UI.fromOwed = false; if (owedTotal() || partnerOwed()) openOwed(); } },
   'entry-del': el => { removeEntry(el.dataset.id); closeSheet(); toast('Slettet.'); if (UI.fromOwed){ UI.fromOwed = false; rerenderKeep(); if (owedTotal() || partnerOwed()) openOwed(); } },
   'close-period': el => closePeriod(el.dataset.old, el.dataset.cur),
