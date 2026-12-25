@@ -3178,7 +3178,7 @@ function billsBank(b){ return b.fixed || []; }
 /* "det bør stå på kontoen": samme tal som afstemningen, men forklaret linje for linje */
 function shouldParts(b){
   const pk = curPeriod().key, exp = reconExpected(b); if (exp === null) return null;
-  const lines = [], add = (ic, n, v, sub) => { if (Math.round(v)) lines.push({ic, n, v: Math.round(v), sub}); };
+  const lines = [], add = (ic, n, v, sub, act) => { if (Math.round(v)) lines.push({ic, n, v: Math.round(v), sub, act}); };
   if (b.type === 'spend'){
     const spent = it => S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === it.id && entryBank(e) === b.key && !unsettled(e)).reduce((a, e) => a + e.amount, 0);
     const res = b.items.filter(isReserve), vars = b.items.filter(i => !isReserve(i) && i.kind !== 'fixed');
@@ -3189,7 +3189,12 @@ function shouldParts(b){
     if (res.length) add('🗓️', 'Sat til side', res.reduce((a, i) => a + itemReserve(i).left, 0), res.map(i => i.name).slice(0, 4).join(', '));
     if (due.length) add('📄', 'Regninger trukket fra kontoen denne måned', -due.reduce((a, i) => a + (i.amount || 0), 0));
     const carry = S.carry[pk] || {}; add('↪️', 'Overført fra sidste måned', b.varIds.reduce((a, k) => a + (carry[k] || 0), 0));
-    if (b.key === 'forbrug' && salaryOnForbrug()) add('💰', 'Til overs i budgettet', totals().rest);
+    if (b.key === 'forbrug' && salaryOnForbrug()){ const nk = nextPeriod().key, np = nextPeriod(); add('💰', 'Til overs i budgettet', totals().rest);
+      payIncomes().forEach(i => { const r = payRec(i.id), n = payRec(i.id, nk);
+        if (r && r.plan && r.got > 0){ add('💼', `Lønnen denne måned: ${payTot(r) - payNeed(i) >= 0 ? 'mere' : 'mindre'} end budgettet`, payTot(r) - payNeed(i), `${kr(payTot(r))} skrevet ind`, `data-act="pay-undo" data-id="${i.id}" data-key="${curPeriod().key}"`); add('↔️', 'Fordelt eller dækket af opsparing', (r.moved || 0) - (r.out || 0)); add('📤', 'Overførsler, der ikke er lavet endnu', planTodo(i, r).reduce((x, t) => x + t.amount, 0)); }
+        if (n && n.plan && n.got > 0){ add('💼', `Lønnen til ${periodName(np)} – er allerede kommet`, payTot(n), 'skrevet ind på forhånd', `data-act="pay-undo" data-id="${i.id}" data-key="${nk}"`); add('↔️', `Fordelt af lønnen til ${periodName(np)}`, (n.moved || 0) - (n.out || 0)); add('📤', `Allerede overført af lønnen til ${periodName(np)}`, -planTransfers().filter(t => (n.tr || {})[t.k]).reduce((x, t) => x + t.amount, 0)); } }); }
+    add('🛟', 'Køb betalt med kortet, som opsparingen skylder', potOwedOn(b));
+    add('🔄', 'Overførsler flyttet mellem måneder', trAdj(b.key));
   } else if (b.type === 'save'){
     b.pots.forEach(d => add(d.emoji || '🌱', d.name || 'Opsparing', d.saved || 0)); const br = bankReserve(b).left; if (br) add('🗓️', 'Sat til side', br);
   }
@@ -3205,7 +3210,7 @@ function shouldCard(){
 function openShould(key){
   const b = reconDefs().find(x => x.key === key); if (!b) return; const P = shouldParts(b); if (!P) return;
   openSheet(`<div class="sh"><span class="ic">${b.icon}</span><div><b>${esc(b.name)}</b><div class="small muted">bør stå ca. ${kr(P.exp)} i dag</div></div></div>
-    <div class="card" style="padding:4px 14px;margin-top:10px">${P.lines.map(l => `<div class="between small" style="padding:8px 0;border-top:1px solid var(--line);gap:10px"><span style="min-width:0">${l.ic} ${esc(l.n)}${l.sub ? `<span class="tiny muted" style="display:block">${esc(l.sub)}</span>` : ''}</span><b style="flex:none;${l.v < 0 ? 'color:var(--muted)' : ''}">${l.v < 0 ? '−' : ''}${kr(Math.abs(l.v))}</b></div>`).join('')}
+    <div class="card" style="padding:4px 14px;margin-top:10px">${P.lines.map(l => `<div class="between small" style="padding:8px 0;border-top:1px solid var(--line);gap:10px"><span style="min-width:0">${l.ic} ${esc(l.n)}${l.sub ? `<span class="tiny muted" style="display:block">${esc(l.sub)}${l.act ? ` · <a href="#" ${l.act}>fjern</a>` : ''}</span>` : ''}</span><b style="flex:none;${l.v < 0 ? 'color:var(--muted)' : ''}">${l.v < 0 ? '−' : ''}${kr(Math.abs(l.v))}</b></div>`).join('')}
       <div class="between" style="padding:10px 0;border-top:2px solid var(--line)"><b>I alt ca.</b><b>${kr(P.exp)}</b></div></div>
     ${b.type === 'spend' ? `<p class="tiny muted">Regninger og overførsler, der først går ${fmtDate(curPeriod().end)}, er ikke regnet med.</p>` : ''}
     <div class="btns"><button class="btn ghost" data-act="sheet-close">Luk</button><button class="btn" data-act="recon-one" data-k="${b.key}">Passer det ikke?</button></div>`);
