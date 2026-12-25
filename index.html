@@ -2612,9 +2612,11 @@ function vHome(){
     ['gap', gap > 0 && !gapSn, () => `<div class="card warm small"><b>Lad os få budgettet til at gå op 💪</b><p style="margin:6px 0 10px">Der mangler ${kr(gap)} om måneden. Ofte kan et par af de største poster skrues lidt ned – så er du i mål.</p><div class="row" style="gap:8px"><button class="btn small" data-act="edit-open">Vis mig hvor</button><button class="btn ghost small" data-act="snooze" data-k="gap" data-d="3">Senere</button></div></div>`],
     ['check', (feat('check') || feat('recon')) && rDue.length && (feat('recon') || rDue.some(b => b.type === 'spend')), () => `${(() => { if (!rDue.length) return ''; const sp = rDue.filter(b => b.type === 'spend').slice(0, 2), rest = rDue.filter(b => !sp.includes(b));
     if (!sp.length) return banner(`Tid til at afstemme ${rest.map(b => esc(b.name)).join(' og ')} med banken.`, `<button class="btn small" data-act="recon-open">Afstem</button>`);
-    return `<div class="card soft" style="margin-top:12px"><div class="small"><b>🔎 Ugens tjek:</b> Hvad står der på ${sp.map(b => esc(b.name)).join(' og ')} i banken lige nu?</div>
+    return `<div class="card soft" style="margin-top:12px"><div class="small"><b>🔎 Ugens tjek:</b> Hvad står der på ${sp.map(b => esc(b.name)).join(' og ')} i banken lige nu?${sp.length === 1 && reconExpected(sp[0]) !== null ? ` <span class="tiny muted">Bør stå ca. ${kr(reconExpected(sp[0]))} · <a href="#" data-act="should-open" data-k="${sp[0].key}">hvorfor?</a></span>` : ''}</div>
       ${sp.map(b => `<div class="row" style="gap:8px;margin-top:8px">${sp.length > 1 ? `<span class="small" style="min-width:86px">${b.icon} ${esc(b.name)}</span>` : ''}<input data-qrecon="${b.key}" inputmode="decimal" placeholder="Saldo i banken" style="flex:1;min-width:0"></div>`).join('')}
       <div class="row" style="gap:8px;margin-top:8px;justify-content:space-between"><span class="tiny muted">${rest.length ? `Også ${rest.map(b => esc(b.name)).join(', ')} · <button class="btn link tiny" style="padding:0" data-act="recon-open">alle konti</button>` : 'Tager 10 sekunder.'}</span><button class="btn small" data-act="recon-quick">Tjek</button></div></div>`; })()}`, 'below'],
+    ['should', (() => { if (!S.setupDone || (S.snooze || {})['should:' + curPeriod().key] || daysLeft(curPeriod()) > 3 || rDue.length) return false; const l = (S.reconLog || [])[0]; if (l && Date.now() - l.ts < 25 * DAY) return false; const f = reconDefs().find(b => b.key === 'forbrug'); return !!f && reconExpected(f) !== null; })(), () => { const f = reconDefs().find(b => b.key === 'forbrug');
+      return `<div class="card soft banner"><span class="grow small">🔎 Tjek ${esc(f.name.toLowerCase())} – den bør stå på ca. <b>${kr(reconExpected(f))}</b></span><button class="btn small" data-act="should-open" data-k="forbrug">Se</button><button class="btn small ghost" data-act="should-snooze">✕</button></div>`; }],
     ['news-res', S.news && S.news.res && reserveItems().length > 0, () => `<div class="card soft"><div class="small"><b>✨ Nyt: Sat til side</b></div>
     <p class="small" style="margin:6px 0 10px">${esc(ACC.hverdag.name)} viser nu kun de daglige penge. Tandlæge, frisør, gaver og andet, du ikke ved hvornår kommer, lægges til side hver måned – så står pengene klar, når regningen kommer.</p>
     <div class="row" style="gap:8px"><button class="btn small" data-act="news-res" data-go="1">Se hvad der er sat til side</button><button class="btn ghost small" data-act="news-res">OK</button></div></div>`],
@@ -3120,6 +3122,7 @@ function vBankMain(){
   const s4 = part('S4').replace(/<h2>4\. Tjekliste[\s\S]*?<\/h2>/, '');
   const rc = vRecon(), ri = rc.indexOf('<h2>Påmindelser</h2>'), reminders = ri >= 0 ? rc.slice(ri).replace('<h2>Påmindelser</h2>', '<h2>Påmindelser om afstemning</h2>') : '';
   return `${back()}<h1>Bank</h1>${tip}
+  ${shouldCard()}
   ${envelopesHtml()}
   ${full ? pre + s3 : ''}
   ${feat('recon') || feat('check') || full ? reconSummary() : ''}
@@ -3188,6 +3191,41 @@ function reconDefs(){
 function defaultFreq(b){ return b.type === 'spend' ? 'week' : b.type === 'bills' ? 'payday' : b.key === 'buffer' ? 'quarter' : 'never'; }
 function reconFreq(b){ return (S.reconFreq || {})[b.key] || defaultFreq(b); }
 function billsBank(b){ return b.fixed || []; }
+/* "det bør stå på kontoen": samme tal som afstemningen, men forklaret linje for linje */
+function shouldParts(b){
+  const pk = curPeriod().key, exp = reconExpected(b); if (exp === null) return null;
+  const lines = [], add = (ic, n, v, sub) => { if (Math.round(v)) lines.push({ic, n, v: Math.round(v), sub}); };
+  if (b.type === 'spend'){
+    const spent = it => S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === it.id && entryBank(e) === b.key && !unsettled(e)).reduce((a, e) => a + e.amount, 0);
+    const res = b.items.filter(isReserve), vars = b.items.filter(i => !isReserve(i) && i.kind !== 'fixed');
+    const mo = new Date(curPeriod().start.getTime() + 5 * DAY).getMonth() + 1, due = b.items.filter(i => i.kind === 'fixed' && dueMonths(i).includes(mo));
+    const grp = {}; vars.forEach(i => { const k = i.person ? 'p:' + i.id : i.fromBuf ? 'buf' : areaOf(i); const g = grp[k] = grp[k] || {ic: i.person ? (i.ic || '👛') : (DNAME[areaOf(i)] || ['📦'])[0], n: i.person ? itemFull(i) : areaOf(i) === 'lomme' ? (ACC.tantfjas ? ACC.tantfjas.name : 'Fornøjelser') : (DNAME[areaOf(i)] || ['', 'Andet'])[1], v: 0};
+      g.v += monthly(i) + rollCarry(i) - spent(i); });
+    Object.values(grp).sort((a, c) => c.v - a.v).forEach(g => add(g.ic, 'Tilbage: ' + g.n, g.v));
+    if (res.length) add('🗓️', 'Sat til side', res.reduce((a, i) => a + itemReserve(i).left, 0), res.map(i => i.name).slice(0, 4).join(', '));
+    if (due.length) add('📄', 'Regninger trukket fra kontoen denne måned', -due.reduce((a, i) => a + (i.amount || 0), 0));
+    const carry = S.carry[pk] || {}; add('↪️', 'Overført fra sidste måned', b.varIds.reduce((a, k) => a + (carry[k] || 0), 0));
+    if (b.key === 'forbrug' && salaryOnForbrug()) add('💰', 'Til overs i budgettet', totals().rest);
+  } else if (b.type === 'save'){
+    b.pots.forEach(d => add(d.emoji || '🌱', d.name || 'Opsparing', d.saved || 0)); const br = bankReserve(b).left; if (br) add('🗓️', 'Sat til side', br);
+  }
+  const sum = lines.reduce((a, l) => a + l.v, 0); add('🔁', 'Penge ind, flytninger og andre køb', exp - sum);
+  return {exp, lines};
+}
+function shouldCard(){
+  const defs = reconDefs().filter(b => b.type !== 'bills' && b.key !== 'invest').map(b => ({b, e: reconExpected(b)})).filter(x => x.e !== null);
+  if (!defs.length) return '';
+  return `<h2>Det bør stå på kontiene i dag</h2><div class="card" style="padding:4px 16px">${defs.map(({b, e}) => `<div class="between" style="padding:10px 0;border-top:1px solid var(--line);cursor:pointer" data-act="should-open" data-k="${b.key}"><span>${b.icon} <b>${esc(b.name)}</b></span><span>ca. <b>${kr(e)}</b> <span class="muted">›</span></span></div>`).join('')}
+    <p class="tiny muted" style="margin:6px 0 8px">Ud fra det, du har skrevet ind. Passer det ikke med banken, så tryk på kontoen.</p></div>`;
+}
+function openShould(key){
+  const b = reconDefs().find(x => x.key === key); if (!b) return; const P = shouldParts(b); if (!P) return;
+  openSheet(`<div class="sh"><span class="ic">${b.icon}</span><div><b>${esc(b.name)}</b><div class="small muted">bør stå ca. ${kr(P.exp)} i dag</div></div></div>
+    <div class="card" style="padding:4px 14px;margin-top:10px">${P.lines.map(l => `<div class="between small" style="padding:8px 0;border-top:1px solid var(--line);gap:10px"><span style="min-width:0">${l.ic} ${esc(l.n)}${l.sub ? `<span class="tiny muted" style="display:block">${esc(l.sub)}</span>` : ''}</span><b style="flex:none;${l.v < 0 ? 'color:var(--muted)' : ''}">${l.v < 0 ? '−' : ''}${kr(Math.abs(l.v))}</b></div>`).join('')}
+      <div class="between" style="padding:10px 0;border-top:2px solid var(--line)"><b>I alt ca.</b><b>${kr(P.exp)}</b></div></div>
+    ${b.type === 'spend' ? `<p class="tiny muted">Regninger og overførsler, der først går ${fmtDate(curPeriod().end)}, er ikke regnet med.</p>` : ''}
+    <div class="btns"><button class="btn ghost" data-act="sheet-close">Luk</button><button class="btn" data-act="recon-one" data-k="${b.key}">Passer det ikke?</button></div>`);
+}
 /* hvad appen forventer der står på bankkontoen lige nu (null = ved det ikke endnu) */
 function reconExpected(b){
   if (b.type === 'spend'){
@@ -3234,8 +3272,8 @@ function reconIsDue(b, now = Date.now()){
 }
 function reconDue(){ return S.setupDone ? reconDefs().filter(b => reconIsDue(b)) : []; }
 
-function openRecon(){
-  const defs = reconDefs(); if (!defs.length){ toast('Der er ingen konti at afstemme.'); return; }
+function openRecon(only){
+  const defs = reconDefs().filter(b => typeof only !== 'string' || b.key === only); if (!defs.length){ toast('Der er ingen konti at afstemme.'); return; }
   const due = new Set(reconDue().map(b => b.key));
   openSheet(`<h3>🔎 Afstem med banken</h3>
     <p class="small muted">Åbn din bankapp og skriv, hvad der står på kontiene lige nu. Du kan springe konti over.</p>
@@ -4031,7 +4069,8 @@ const ACT = {
   'year-acc': el => { UI.yearAcc = el.dataset.id; render(); },
   'inv-add': () => { S.invest.list.push({id: 'inv' + uid(), name: '', monthly: 0}); save(); rerenderKeep(); },
   'inv-del': el => { S.invest.list = S.invest.list.filter(x => x.id !== el.dataset.id); save(); rerenderKeep(); refreshAvail(); },
-  'recon-open': openRecon, 'recon-check': reconCheck,
+  'recon-open': () => openRecon(), 'recon-check': reconCheck, 'should-open': el => openShould(el.dataset.k), 'recon-one': el => { closeSheet(); setTimeout(() => openRecon(el.dataset.k), 80); },
+  'should-snooze': () => { S.snooze = S.snooze || {}; S.snooze['should:' + curPeriod().key] = 1; save(); rerenderKeep(); },
   'recon-apply': () => reconApply(),
   'recon-quick': quickRecon,
   'news-bank': el => { S.news = {...(S.news || {}), bank: false, env: false}; save(); if (el.dataset.go){ UI.tab = 'bank'; render(); window.scrollTo(0, 0); } else rerenderKeep(); },
