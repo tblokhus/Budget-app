@@ -512,7 +512,6 @@ function migrate(d){
   return s;
 }
 let S = load();
-if (S._remap){ const f = fromIso(S._remap); S.entries.forEach(e => { if (e.ts >= f.getTime()) e.p = periodFor(new Date(e.ts)).key; }); delete S._remap; try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} }
 /* personer: knapper til tøj og sko med navn */
 const firstName = n => String(n || '').trim().split(/\s+/)[0];
 function personName(p){
@@ -2604,6 +2603,9 @@ function vHome(){
   const gapSn = (S.snooze || {}).gap > Date.now();
   const nudge = nextNudge();
   const C = [
+    ['earlyfix', !!S._earlyFix, () => { const f = S._earlyFix, sum = f.dreams.reduce((a, x) => a + x.m, 0);
+      return `<div class="card soft small"><b>🔧 December er åbnet igen</b><p style="margin:6px 0 8px">Den nye måned blev startet tidligt (${fmtDate(fromIso(f.k))}). Nu starter januar først 1. januar, og dine køb er lagt tilbage i december.${sum > 0 ? ` Opsparingen fik dengang månedens beløb (${kr(sum)}) – de lægges i igen 1. januar.` : ''} Lagde du noget af det, der var tilbage, i bufferen, så ret bufferen under Banken.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap">${sum > 0 ? `<button class="btn small" data-act="earlyfix-undo">Træk ${kr(sum)} fra opsparingen igen</button>` : ''}<button class="btn ghost small" data-act="earlyfix-ok">${sum > 0 ? 'Behold' : 'OK'}</button></div></div>`; }],
     ['pay', (() => { const o = payOpen(); return !!o && (o.kind !== 'ask' || (o.early ? daysLeft(curPeriod()) <= 5 : Math.floor((Date.now() - curPeriod().start.getTime()) / DAY) < 5)); })(), payCard],
     ['changes', feat('bank') && transferChanges().length, () => changesBanner('home')],
     ['buffer', !!bufferState(), () => `${(() => { const bs = bufferState(); if (!bs) return ''; const fast = Math.ceil(bs.miss / 3 / 100) * 100;
@@ -4131,6 +4133,8 @@ const ACT = {
   'hh-copy': () => copyText(S.sync.code),
   'tour-next': () => { UI.tourI++; showTourStep(); }, 'tour-skip': endTour, 'tour-again': () => { S.tour = 'pending'; save(); startTour(); },
   'tip-ok': el => { S.tips = {...(S.tips || {}), [el.dataset.k]: true}; save(); rerenderKeep(); },
+  'earlyfix-undo': () => { (S._earlyFix.dreams || []).forEach(x => { const d = dreamById(x.id); if (d) d.saved = Math.max(0, Math.round((d.saved || 0) - x.m)); }); delete S._earlyFix; save(); rerenderKeep(); toast('Rettet. Opsparingen får månedens beløb 1. januar.'); },
+  'earlyfix-ok': () => { delete S._earlyFix; save(); rerenderKeep(); },
   'new-month': newMonth, 'new-month-go': newMonthGo, 'new-month-undo': undoNewMonth,
   'hh-join-open': () => openJoin(), 'hh-join-name': el => joinAskName(el.dataset.p), 'hh-newcode': () => { if (S.sync && S.sync.owner) syncNewCode(); },
   'hh-fetch-back': () => { const J = UI.join; if (J) openJoin(J.code); }, 'hh-invite': shareInvite,
@@ -4684,6 +4688,22 @@ function buildDemo(kind){
 /* ---------- start ---------- */
 if (DEMO && !DEMO_JOIN && !S.setupDone) buildDemo(DEMO);
 window.addEventListener('hashchange', () => { if (/^#demo(-par)?$|^#join-[A-Z0-9]{12}-demo$/i.test(location.hash || '')) location.reload(); });
+if (S._remap){ const f = fromIso(S._remap); S.entries.forEach(e => { if (e.ts >= f.getTime()) e.p = periodFor(new Date(e.ts)).key; }); delete S._remap; try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {} }
+/* måneden starter den 1.: en "ny måned startet tidligt" (fx 21. dec.) lægges tilbage i måneden før */
+(function repairEarly(){
+  if ((S.monthStart || {}).mode !== 'first' || !(S.payStarts || []).length) return;
+  const early = S.payStarts.filter(k => Date.now() - fromIso(k).getTime() < 60 * DAY); if (!early.length) return;
+  early.forEach(k => {
+    S.payStarts = S.payStarts.filter(x => x !== k);
+    S.entries.forEach(e => { if (e.p === k) e.p = periodFor(new Date(e.ts)).key; });
+    const O = periodFor(fromIso(k)).key;
+    if (S.lastPeriod === k){ S.lastPeriod = O; const h = S.history[O]; if (h){ delete S.history[O]; if (h.inBalance && S.balanced) S.balanced--; }
+      const dm = S.dreams.map(d => ({id: d.id, m: Math.round(dreamMonthly(d))})).filter(x => x.m > 0);
+      S._earlyFix = {k, O, dreams: dm}; }
+    delete S.carry[k];
+  });
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {}
+})();
 syncPersons();
 applyEnvNames();
 if (S.setupDone && !S._ackInit){ S.bankAck = S.bankAck || {}; try { standingOrders().forEach(t => { if (S.checklist['overf:' + t.k]){ S.bankAck[t.k] = t.amount; S.bankAck['_n:' + t.k] = t.name; } }); if (S.checklist['overf:hverdag'] && S.bankAck.forbrug === undefined){ S.bankAck.forbrug = Math.round(totals().per.hverdag); S.bankAck['_n:forbrug'] = 'Hverdag'; } } catch (e) {} S._ackInit = true; save(); }
