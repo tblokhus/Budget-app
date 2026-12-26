@@ -2306,6 +2306,12 @@ function postRow(r, o = {}){
     ${r.budget > 0 ? `<div class="bar thin ${tone(left, r.budget)}"><i style="width:${pct}%"></i></div>` : ''}
     <div class="tiny muted" style="margin-top:3px">${sub}</div></div>`;
 }
+function divGuide(dv){ return Math.round((dv.amount || 0) * FREQ[dv.freq || 'm'].f); }
+function divAvg(dv){ // gennemsnit af de seneste 3 afsluttede måneder (kun måneder med køb)
+  const ks = periodKeys().filter(k => k !== 'pre' && k !== curPeriod().key).slice(0, 3);
+  const v = ks.map(k => S.entries.filter(e => e.p === k && e.type === 'expense' && e.item === dv.id).reduce((a, e) => a + e.amount, 0)).filter(x => x > 0);
+  return v.length >= 2 ? Math.round(v.reduce((a, x) => a + x, 0) / v.length) : 0;
+}
 function divSetting(it){
   return `<h2>Hvordan betales ${esc(it.name.toLowerCase())}?</h2><div class="card">${seg('_frombuf', it.fromBuf ? 'buf' : 'budget', [['budget', 'Fra månedens budget'], ['buf', 'Fra bufferen']])}
     <p class="tiny muted" style="margin:6px 0 0">${it.fromBuf ? 'Hvert køb trækkes fra bufferen med det samme. Du betaler med kortet, og appen husker, hvad du skal overføre bagefter. Bufferen får det månedlige beløb i stedet.' : `Har ${kr(it.amount || 0)} om måneden. Vælger du bufferen, trækkes hvert køb derfra i stedet, og beløbet lægges til bufferen hver måned.`}</p></div>`;
@@ -2315,7 +2321,12 @@ function vPost(){
   if (dv && dv.fromBuf){ const b = buffer(), list = S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === 'diverse').sort((a, c) => c.ts - a.ts), y0 = new Date(new Date().getFullYear(), 0, 1).getTime();
     const yr = S.entries.filter(e => e.type === 'expense' && e.item === 'diverse' && e.buf && e.ts >= y0).reduce((a, e) => a + e.amount, 0), tot = list.reduce((a, e) => a + e.amount, 0);
     return `<button class="btn link" data-act="tab" data-tab="${UI.postBack || 'hjem'}">‹ Tilbage</button><h1>${dv.ic || '📦'} ${esc(dv.name)}</h1>
-      <div class="card"><div class="between"><b>Taget fra bufferen denne måned</b><b>${kr(tot)}</b></div><div class="tiny muted" style="margin-top:4px">${kr(yr)} i år · 🛟 Bufferen står på ${kr(b ? b.saved || 0 : 0)}</div></div>${potOwedCard()}
+      <div class="card"><div class="between"><b>Taget fra bufferen denne måned</b><b>${kr(tot)}</b></div>
+        ${divGuide(dv) > 0 ? `<div class="bar thin ${tot > divGuide(dv) ? 'warm' : ''}" style="margin-top:8px"><i style="width:${Math.min(100, tot / divGuide(dv) * 100)}%"></i>${paceMark()}</div><div class="tiny muted" style="margin-top:4px">af de ${kr(divGuide(dv))}, bufferen får til diverse hver måned${tot > divGuide(dv) ? ` – ${kr(tot - divGuide(dv))} mere end bufferen får` : ''}</div>` : ''}
+        <div class="tiny muted" style="margin-top:4px">${kr(yr)} i år · 🛟 Bufferen står på ${kr(b ? b.saved || 0 : 0)}</div></div>
+      ${(() => { const avg = divAvg(dv), g = divGuide(dv), nv = Math.ceil(avg / 100) * 100; if (!avg || nv - g < 100 || (S.snooze || {})['divadj:' + curPeriod().key]) return '';
+        return `<div class="card soft small">💡 De seneste måneder har du i snit brugt ${kr(avg)} på diverse, og bufferen får ${kr(g)} til det. Skal bufferen have ${kr(nv)} om måneden til diverse?
+          <div class="row" style="gap:8px;margin-top:8px"><button class="btn small" data-act="div-adj" data-v="${nv}">Ja, sæt op</button><button class="btn ghost small" data-act="div-adj-no">Nej</button></div></div>`; })()}${potOwedCard()}
       ${noteSummary(list)}<h2>Registreringer</h2><div class="card">${list.length ? list.map(e => entryLine(e)).join('') : '<p class="small muted" style="margin:0">Intet registreret endnu i denne måned.</p>'}</div>${divSetting(dv)}`; }
   const r = postsFor(pk, true).find(x => x.key === UI.postKey);
   const back = `<button class="btn link" data-act="tab" data-tab="${UI.postBack || 'hjem'}">‹ Tilbage</button>`;
@@ -2642,7 +2653,8 @@ function vHome(){
     <div class="rows" ${d.st.budget > 0 ? '' : 'style="margin-top:4px"'}>${row('acc-open', 'data-id="hverdag"', ACC.hverdag.icon, ACC.hverdag.name, fs)}${funUnused() ? '' : row('acc-open', 'data-id="tantfjas"', ACC.tantfjas.icon, ACC.tantfjas.name, accStatus('tantfjas'))}${pRows.map(r => row('post-open', `data-k="${r.key}"`, r.ic, pRows.length > 1 ? r.short : 'Lommepenge', {spent: r.spent, budget: r.budget})).join('')}${(() => { const dv = ownItem('diverse'); if (!dv) return '';
       // Diverse: fra bufferen måles mod det beløb, posten havde (pejlemærke) – ellers mod månedens budget
       if (dv.fromBuf){ const sp = S.entries.filter(e => e.p === curPeriod().key && e.type === 'expense' && e.item === dv.id).reduce((x, e) => x + e.amount, 0); if (!(dv.amount > 0) && !sp) return '';
-        return row('post-open', 'data-k="i:diverse"', dv.ic || '📦', 'Diverse', {spent: sp, budget: (dv.amount || 0) * FREQ[dv.freq || 'm'].f}); }
+        const g = Math.round((dv.amount || 0) * FREQ[dv.freq || 'm'].f), pct = g > 0 ? Math.min(100, sp / g * 100) : (sp > 0 ? 100 : 0), [cls] = pace(sp, g);
+        return `<button class="hr" data-act="post-open" data-k="i:diverse"><span class="n">${dv.ic || '📦'} Diverse</span><span class="hb"><i class="${cls}" style="width:${pct}%"></i><b style="left:${(el * 100).toFixed(1)}%"></b></span><span class="v">${krs(sp)}${g > 0 ? `<span style="opacity:.7;font-weight:500"> / ${krs(g)}</span>` : ''}</span></button>`; }
       if (!(monthly(dv) > 0)) return ''; const pl = postLeft(dv); return row('post-open', 'data-k="i:diverse"', dv.ic || '📦', 'Diverse', {spent: pl.spent, budget: pl.budget}); })()}${hasRes ? `<button class="hr" data-act="res-open"><span class="n">🗓️ Sat til side</span><span class="hb" style="background:none"></span><span class="v">${reserveTotal() < 0 ? '−' + kr(-reserveTotal()) : kr(reserveTotal())}</span></button>` : ''}</div>
   </div>
   ${Date.now() - (S.created || 0) < 7 * DAY ? `<p class="tiny muted" style="margin:6px 2px 0">Beløbet er det, der er tilbage. Den lille streg viser, hvor langt du er i måneden – er bjælken kortere, ligger du godt.` : `<p class="tiny muted" style="margin:6px 2px 0">`} <button class="btn link tiny" style="padding:0" data-act="tab" data-tab="overblik">Alle konti ›</button></p>
@@ -2733,7 +2745,7 @@ function dashTop(){ // én linje pr. slags forbrug – hver med sin egen bjælke
       <div class="tiny muted" style="margin-top:3px">${kr(l.spent)} af ${kr(l.budget)}${extra ? ' · ' + extra : ''}</div></div>`; };
   const dv = itemById('diverse');
   if (dv && dv.fromBuf && dv.on){ const sp = S.entries.filter(e => e.p === pk && e.type === 'expense' && e.item === 'diverse').reduce((a, e) => a + e.amount, 0);
-    lines.push({raw: `<div class="srow" data-act="post-open" data-k="i:diverse"><div class="between"><span class="small">${dv.ic || '📦'} <b>${esc(dv.name)}</b></span><span class="small" style="font-weight:600">${kr(sp)}</span></div><div class="tiny muted" style="margin-top:3px">taget fra bufferen denne måned · 🛟 ${kr((buffer() || {}).saved || 0)} tilbage i bufferen</div></div>`}); }
+    lines.push({raw: `<div class="srow" data-act="post-open" data-k="i:diverse"><div class="between"><span class="small">${dv.ic || '📦'} <b>${esc(dv.name)}</b></span><span class="small" style="font-weight:600">${kr(sp)}</span></div>${divGuide(dv) > 0 ? `<div class="bar thin ${sp > divGuide(dv) ? 'warm' : ''}"><i style="width:${Math.min(100, sp / divGuide(dv) * 100)}%"></i>${paceMark()}</div>` : ''}<div class="tiny muted" style="margin-top:3px">${divGuide(dv) > 0 ? `af de ${kr(divGuide(dv))}, bufferen får til diverse hver måned · ` : 'taget fra bufferen denne måned · '}🛟 ${kr((buffer() || {}).saved || 0)} i bufferen</div></div>`}); }
   return `<div class="card" style="padding:10px 16px 10px"><div class="small" style="padding:2px 0 4px"><b>${periodName(p)[0].toUpperCase() + periodName(p).slice(1)}</b> <span class="tiny muted">· ${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${leftLbl(p)}</span></div>
     ${lines.length ? lines.map(l => l.raw || row(l)).join('') : '<p class="small muted" style="margin:6px 0">Ingen løbende poster endnu.</p>'}
     <p class="tiny muted" style="margin:6px 0 0">Stregen viser, hvor langt du er i måneden. Tryk for at se, hvad pengene gik til.</p></div>`;
@@ -4159,6 +4171,8 @@ const ACT = {
   'earlyfix-ok': () => { delete S._earlyFix; save(); rerenderKeep(); },
   'carry-del': el => { if (!confirm('Fjerne det, der er overført fra sidste måned?')) return; const c = (S.carry || {})[curPeriod().key]; if (c){ delete c[el.dataset.a]; save(); rerenderKeep(); toast('Fjernet.'); } },
   'entry-del-q': el => { const e = S.entries.find(x => x.id === el.dataset.id); if (e && confirm(`Fjerne ${kr(e.amount)}${e.note ? ' (' + e.note + ')' : ''}?`)){ removeEntry(e.id); toast('Fjernet.'); } },
+  'div-adj': el => { const dv = itemById('diverse'), b = buffer(), nv = +el.dataset.v; if (!dv) return; const old = divGuide(dv); dv.amount = Math.round(nv / FREQ[dv.freq || 'm'].f); if (b) b.monthly = Math.max(0, Math.round((b.monthly || 0) + nv - old)); save(); rerenderKeep(); toast(`Bufferen får nu ${kr(nv)} om måneden til diverse.`); },
+  'div-adj-no': () => { S.snooze = S.snooze || {}; S.snooze['divadj:' + curPeriod().key] = 1; save(); rerenderKeep(); },
   'new-month': newMonth, 'new-month-go': newMonthGo, 'new-month-undo': undoNewMonth,
   'hh-join-open': () => openJoin(), 'hh-join-name': el => joinAskName(el.dataset.p), 'hh-newcode': () => { if (S.sync && S.sync.owner) syncNewCode(); },
   'hh-fetch-back': () => { const J = UI.join; if (J) openJoin(J.code); }, 'hh-invite': shareInvite,
