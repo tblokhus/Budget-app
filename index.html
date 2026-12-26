@@ -1248,7 +1248,6 @@ function topCarry(it, pk = curPeriod().key){
   const since = it.rollSince || S.rollSince || S.created || 0;
   return Math.round(tops.filter(e => e.p === pk || (isRoll(it) && pk === curPeriod().key && e.ts >= since && e.ts < curPeriod().start.getTime())).reduce((x, e) => x + e.amount, 0));
 }
-const itemExtra = (it, pk) => (pk === undefined || pk === curPeriod().key ? rollCarry(it) : 0) + topCarry(it, pk === undefined ? curPeriod().key : pk);
 function rollCarry(it){
   if (!isRoll(it)) return 0;
   const since = it.rollSince || S.rollSince || S.created || Date.now(), cur = curPeriod().key;
@@ -2220,12 +2219,6 @@ function payRemindDone(id){
   if (d) d.saved = Math.max(0, (d.saved || 0) - r.remind);
   setPayRec(id, {moved: (r.moved || 0) + r.remind, remind: 0}); save(); rerenderKeep(); toast('Godt. Så holder budgettet.');
 }
-function payStats(i){ // de seneste lønperioder, hvor lønnen er skrevet ind
-  const keys = Object.keys(S.payLog || {}).sort().filter(k => ((S.payLog[k] || {})[i.id] || {}).got > 0).slice(-6);
-  const tot = keys.map(k => payTot(S.payLog[k][i.id]));
-  if (!tot.length) return null;
-  return {n: tot.length, avg: Math.round(tot.reduce((a, x) => a + x, 0) / tot.length), min: Math.min(...tot), net: Math.round(tot.reduce((a, x) => a + x - payNeed(i), 0))};
-}
 /* bufferen: anbefalet størrelse ud fra månedens udgifter (og provision, hvis lønnen svinger) */
 function bufferRecs(){
   const t = totals(), exp = Object.entries(t.per).filter(([k]) => !['buffer', 'droemme', 'rejse', 'opsparing', 'invest'].includes(k)).reduce((a, [, v]) => a + v, 0);
@@ -2255,7 +2248,7 @@ function saveBuffer(){
   if (!isNaN(T) && T >= 0) b.target = Math.round(T); if (!isNaN(M) && M >= 0) b.monthly = Math.round(M); if (!isNaN(Sv) && Sv >= 0) b.saved = Math.round(Sv);
   UI.bufOpen = false; save(); closeSheet(); rerenderKeep(); toast('Bufferen er gemt.');
 }
-function payBaseHint(){ return ''; } // grundlønnen er grundlaget – det lærer appen ikke om
+ // grundlønnen er grundlaget – det lærer appen ikke om
 function payYear(i){ // provision og bonus i år: hvad er kommet, og hvad budgettet har brug for
   const y = String(new Date().getFullYear()), keys = Object.keys(S.payLog || {}).filter(k => k.startsWith(y) && ((S.payLog[k] || {})[i.id] || {}).got > 0);
   const got = Math.round(keys.reduce((a, k) => a + payTot(S.payLog[k][i.id]) - (i.amount || 0), 0)), needM = Math.max(0, payNeed(i) - (i.amount || 0));
@@ -2713,15 +2706,6 @@ function ringSvg(pct, size, stroke, col, pace){
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, pct));
   const pm = pace !== undefined ? (() => { const a = pace * 2 * Math.PI - Math.PI / 2, x1 = size / 2 + (r - stroke / 2 - 2) * Math.cos(a), y1 = size / 2 + (r - stroke / 2 - 2) * Math.sin(a), x2 = size / 2 + (r + stroke / 2 + 2) * Math.cos(a), y2 = size / 2 + (r + stroke / 2 + 2) * Math.sin(a); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="currentColor" stroke-width="2" opacity=".55"/>`; })() : '';
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(0,0,0,.08)" stroke-width="${stroke}"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>${pm}</svg>`;
-}
-function dashStatus(){
-  const p = curPeriod(), accs = varAccounts().filter(a => a.id !== 'tantfjas' || !funUnused());
-  let budget = 0, spent = 0; accs.forEach(a => { const st = accStatus(a.id); budget += Math.max(0, st.budget); spent += st.spent; });
-  const pace = Math.min(1, Math.max(0, (Date.now() - p.start.getTime()) / (p.end - p.start))), f = budget > 0 ? spent / budget : 0;
-  const ok = f <= pace + 0.05, over = spent > budget;
-  const msg = over ? 'Du har brugt lidt mere end budgettet. Det sker – se nedenfor, hvor det er.' : ok ? '👍 Du ligger godt.' : 'Du bruger lidt hurtigere, end måneden går. Hold øje med de poster, der er længst fremme.';
-  return `<div class="card" style="display:flex;gap:14px;align-items:center;padding:14px 16px"><div style="position:relative;flex:none;color:var(--ink,#333)">${ringSvg(f, 92, 11, over ? 'var(--warm)' : 'var(--accent)', pace)}<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px">${Math.round(f * 100)}%</div></div>
-    <div style="min-width:0"><div class="tiny muted">${fmtDate(p.start)} – ${fmtDate(new Date(p.end - DAY))} · ${daysLeft(p)} dage til løn</div><div style="margin:3px 0"><b style="font-size:18px">${kr(spent)}</b> <span class="small muted">brugt af ${kr(budget)}</span></div><div class="small">${msg}</div></div></div>`;
 }
 function dashTop(){ // én linje pr. slags forbrug – hver med sin egen bjælke; ingen samlet procent
   const p = curPeriod(), pk = p.key, accs = varAccounts().filter(a => a.id !== 'tantfjas' || !funUnused());
@@ -3512,7 +3496,9 @@ function vBackup(){
 let sheetLocked = false;
 function openSheet(html, locked = false){
   hideToast();
-  $('#sheetBody').innerHTML = html;
+  // et nyt ark starter øverst; det samme ark, der tegnes igen (fx efter et hak), beholder sin plads
+  const head = html.slice(0, 80), same = $('#sheet').classList.contains('show') && UI.sheetHead === head; UI.sheetHead = head;
+  $('#sheetBody').innerHTML = html; if (!same) $('#sheet').scrollTop = 0;
   sheetLocked = locked;
   $('#ov').classList.add('show'); $('#sheet').classList.add('show');
 }
@@ -4028,15 +4014,12 @@ const ACT = {
     toast(`${kr(v)} er sat ind som et foreløbigt skøn.`); },
   'item-est': el => { const it = itemById(el.dataset.id), t = TEMPLATE.find(x => x.id === it.id); if (t){ it.amount = t.amount; it.freq = t.freq; } it.touched = false; if (it.id === 'mad' || it.id === 'husholdning') applyHousehold(); save(); rerenderKeep(); refreshAvail(); },
   prev: () => { hideToast(); if (S.step > 0){ S.step--; save(); render(); } else if (UI.edit) actEditDone(); },
-  'edit-bolig': () => { UI.edit = true; UI.screen = 'wizard'; const k = steps().indexOf('bolig'); S.step = k >= 0 ? k : 0; render(); window.scrollTo(0, 0); },
   'pay-undo': el => { if (confirm('Fjerne lønnen og det, appen gjorde bagefter? Du kan skrive den ind igen.')) undoPay(el.dataset.id, el.dataset.key || undefined); }, 'pay-save': el => savePay(el.dataset.id, el.dataset.key), 'pay-ask': el => openPayAsk(el.dataset.id, el.dataset.key), 'pay-extra': el => openPayExtra(el.dataset.id, 0, el.dataset.key),
   'plan-pay': el => openPayPlan(el.dataset.id, el.dataset.key), 'plan-cover': el => planCover(el.dataset.id, el.dataset.key), 'plan-all': el => planTick(el.dataset.id, el.dataset.key, planTransfers().map(t => t.k), true),
   'plan-auto': el => { const all = planTransfers().every(trAuto); S.trAuto = {...(S.trAuto || {}), [myPerson()]: !all}; save(); openPayPlan(el.dataset.id, el.dataset.key); rerenderKeep(); }, 'pay-short': el => openPayShort(el.dataset.id),
   'pay-extra-to': el => payExtraTo(el.dataset.id, el.dataset.to), 'pay-short-save': el => savePayShort(el.dataset.mode), 'pay-remind-done': el => payRemindDone(el.dataset.id),
   'buf-target': el => { const b = buffer(); if (b){ b.target = +el.dataset.v; save(); if (el.closest('#sheet')){ const t = $('#bfT'), m = $('#bfM'), sv = $('#bfS'); const keepM = m ? m.value : null, keepS = sv ? sv.value : null; openBuffer(); if (keepM !== null) $('#bfM').value = keepM; if (keepS !== null) $('#bfS').value = keepS; } rerenderKeep(); toast(`Bufferens mål er nu ${kr(b.target)}.`); } },
   'buf-open': openBuffer, 'area-open': el => openArea(el.dataset.k), 'cat-open': el => openCat(el.dataset.t), 'cat-all': () => { UI.catAll = !UI.catAll; rerenderKeep(); }, 'buf-save': saveBuffer,
-  'paybase-yes': el => { const i = S.income.find(x => x.id === el.dataset.id); if (i){ i.amount = +el.dataset.v; i.est = false; save(); rerenderKeep(); toast(`Grundbeløbet er nu ${kr(i.amount)}.`); } },
-  'paybase-no': el => { S.snooze = S.snooze || {}; S.snooze['paybase:' + el.dataset.id + ':' + curPeriod().key] = 1; save(); rerenderKeep(); },
   'res-adjust': el => { const it = itemById(el.dataset.id), y = +el.dataset.y; if (!it || !y) return; const f = (FREQ[it.freq || 'm'] || FREQ.m).f; it.amount = Math.round(y / 12 / f); it.touched = true; save(); rerenderKeep(); toast(`${esc(itemFull(it))} er nu ${kr(y)} om året.`); },
   'res-adjust-no': el => { S.snooze = S.snooze || {}; S.snooze['resadj:' + el.dataset.id + ':' + new Date().getFullYear()] = 1; save(); rerenderKeep(); },
   'adv-move': el => moveMoney(el.dataset.from, el.dataset.to, +el.dataset.amt),
@@ -4104,7 +4087,6 @@ const ACT = {
       if (v === 'first' && cur.mode !== 'first'){ const t = new Date(); S.monthStart = {mode: 'first', from: iso(new Date(t.getFullYear(), t.getMonth() + 1, 1))}; }
       else if (v === 'pay' && cur.mode === 'first'){ const f = cur.from ? fromIso(cur.from) : new Date(2000, 0, 1); S.monthStart = {mode: 'pay'}; S.entries.forEach(e => { if (e.ts >= f.getTime()) e.p = periodFor(new Date(e.ts)).key; }); }
       save(); rerenderKeep(); return; }
-    if (el.dataset.path.startsWith('inc-basis:')){ const i = S.income.find(x => x.id === el.dataset.path.slice(10)); if (i){ i.basis = JSON.parse(el.dataset.val); save(); rerenderKeep(); } return; }
     if (el.dataset.path === '_billaan'){ const b = itemById('billaan'); b.on = JSON.parse(el.dataset.val); save(); rerenderKeep(); refreshAvail(); return; }
     if (el.dataset.path === '_varme'){ itemById('varme').on = !JSON.parse(el.dataset.val); save(); rerenderKeep(); refreshAvail(); return; } setPath(el.dataset.path, JSON.parse(el.dataset.val)); if (el.dataset.path === 'household.adults' || el.dataset.path === 'household.car' || el.dataset.path === 'household.housing' || el.dataset.path.startsWith('household.kids')) applyHousehold(); save(); rerenderKeep(); },
   'kid-add': () => { S.household.kids.push({name: '', age: '', share: 1}); applyHousehold(); save(); rerenderKeep(); },
@@ -4260,7 +4242,7 @@ document.addEventListener('click', e => {
   if (syncLocked() && LOCKED_ACT.test(el.dataset.act)){ e.preventDefault(); return toast(`🔒 Budgettet styres af ${esc(personName(S.lock.by))}. Du kan skrive køb ind, men ikke ændre budgettet.`); }
   e.preventDefault(); fn(el, e);
 });
-const LOCKED_ACT = /^(edit-open|edit-bolig|plan-open|plan-apply|adjust|split-|item-|inc-|bank-(preset|split|card|del|move|select)|env-|ca-|bal-|pot-|dream-|buf-)/;
+const LOCKED_ACT = /^(edit-open|plan-open|plan-apply|adjust|split-|item-|inc-|bank-(preset|split|card|del|move|select)|env-|ca-|bal-|pot-|dream-|buf-)/;
 document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.f){ UI.folds = UI.folds || {}; UI.folds[d.dataset.f] = d.open; } }, true);
 document.addEventListener('input', e => {
   const el = e.target, t = el.dataset.in; if (!t) return;
@@ -4352,7 +4334,7 @@ function tourCouple(){
 function tourSteps(){
   const st = [
     {sel: null, t: 'Sådan virker appen', html: tourIdea()},
-    {sel: '.hero', t: 'Tilbage til løn', d: 'Her kan du se, hvad der er tilbage, til lønnen kommer. Den lille streg viser, hvor langt du er i måneden – er bjælken kortere, ligger du godt.'},
+    {sel: '.hero', t: calMode() ? 'Tilbage i måneden' : 'Tilbage til løn', d: (calMode() ? 'Her kan du se, hvad der er tilbage resten af måneden.' : 'Her kan du se, hvad der er tilbage, til lønnen kommer.') + ' Den lille streg viser, hvor langt du er i måneden – er bjælken kortere, ligger du godt.'},
     {sel: '.qgrid', t: 'Når du har brugt penge', d: 'Tryk på en knap, skriv beløbet og tryk Gem. Det tager 5 sekunder. Vælg gerne hvad det var – så kan du senere se, hvor pengene går hen.'},
     {sel: '.qbtn.more', t: 'Alt det andet', d: 'Tandlæge, gaver, Diverse og alle andre poster finder du her. Der er også en søgning.'},
     {sel: 'nav.tabs [data-tab=overblik]', t: 'Overblik', d: 'Alle konti og poster – og om budgettet holder.'},
